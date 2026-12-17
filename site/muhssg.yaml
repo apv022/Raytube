@@ -1,0 +1,20 @@
+# The RayTube website, built with muhssg (https://github.com/apv022/muhssg).
+# Build: muhssg build --root site     Preview: muhssg serve --root site
+title: RayTube
+baseURL: https://apv022.github.io/Raytube/
+language: en
+description: A Sol-native, creator-owned video platform. Own your channel's key, serve videos and livestreams from your own node, choose who mirrors you, and let anyone watch from a link with no account.
+output: dist
+
+favicon:
+  source: favicon.png
+  svg: favicon.svg
+  background: "#14171c"
+  themeColor: "#0e1013"
+
+images:
+  widths: [480, 800, 1200, 1600]
+
+params:
+  repo: https://github.com/apv022/Raytube
+  branch: master

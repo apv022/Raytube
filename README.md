@@ -10,6 +10,24 @@ Status: early but working. The publish, play and mirror slice, livestreams with 
 studio work end to end and are tested in a real browser (see [Tested](#tested)). Nothing is
 released or deployed. Parity work is staged in [TASKS.md](TASKS.md).
 
+## Screenshots
+
+The website is [apv022.github.io/Raytube](https://apv022.github.io/Raytube/), built from
+[`site/`](site/) with [muhssg](https://github.com/apv022/muhssg). Every clip is original test
+footage made with FFmpeg. The public pages are dark; the studio follows your light or dark
+setting.
+
+<p><img src="site/assets/screens/watch.jpg" alt="The watch page playing a test clip"></p>
+<p><img src="site/assets/screens/live.jpg" alt="A livestream with chat" width="49%">
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/studio-videos-dark.png"><img src="site/assets/screens/studio-videos.png" alt="The studio video list" width="49%"></picture></p>
+<p><img src="site/assets/screens/phone-watch.jpg" alt="The watch page on a phone" width="24%">
+<img src="site/assets/screens/phone-live.jpg" alt="Live with chat on a phone" width="24%">
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/phone-studio-dark.png"><img src="site/assets/screens/phone-studio.png" alt="The studio on a phone" width="24%"></picture></p>
+
+More: [home](site/assets/screens/home.jpg), [channel](site/assets/screens/channel.jpg),
+[upload](site/assets/screens/studio-upload.png), [control room](site/assets/screens/studio-live.png),
+[node and settings](site/assets/screens/studio-node.png).
+
 ## Try it: one command
 
 ```sh

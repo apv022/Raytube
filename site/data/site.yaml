@@ -1,0 +1,176 @@
+name: RayTube
+short: video you own
+mark: mark.svg
+footer: A creator-owned video platform on Sol. Your channel, your key, your node, and a link anyone can open.
+
+nav:
+  - {id: features, label: Features}
+  - {id: screens, label: Screens}
+  - {id: plan, label: Plan your uplink}
+  - {id: start, label: Try it}
+  - {id: status, label: Status}
+
+hero:
+  tag: Sol app
+  eyebrow: One Go binary, FFmpeg and mediamtx
+  pre: Your channel.
+  grad: Your node. Anyone's screen.
+  lede: "RayTube is a **creator-owned video platform**. You own your channel's key, serve videos and livestreams from your own node and choose who mirrors you. Anyone can watch from a link, with no account, no Sol install and no cookies."
+  cta:
+    - {label: Try the demo, href: "#start", primary: true, icon: play}
+    - {label: Source on GitHub, href: "https://github.com/apv022/Raytube", icon: github}
+  meta:
+    - {icon: key, text: Ed25519-signed channel catalog}
+    - {icon: mirror, text: Mirrors verify every file}
+    - {icon: broadcast, text: Live with chat}
+  url: "raytube · /w/demo"
+  shot: screens/watch.jpg
+  alt: The RayTube watch page playing an original test clip
+  phone: screens/phone-live.jpg
+
+marquee:
+  - Adaptive HLS, 1080p to 240p
+  - Captions
+  - Scheduled publishing
+  - Livestreams from OBS
+  - Live chat without accounts
+  - Opt-in replays
+  - Signed catalogs
+  - Verified mirrors
+  - Failover mid-video
+  - Export and import a channel
+  - No cookies on public pages
+  - Sandboxed transcoding
+
+stats:
+  kicker: Measured
+  title: Quick where it counts.
+  lead: "From two nodes on one 4-core machine, driven by real Chromium in desktop and phone viewports. The full table is in the README."
+  items:
+    - {n: 1.1, dec: 1, suffix: " s", label: "from opening a watch page to playing, desktop or phone"}
+    - {n: 6, prefix: "~", suffix: " s", label: "behind the live edge, with 2 s segments"}
+    - {n: 3.4, dec: 1, suffix: " s", label: "to move to a verified mirror when the origin goes away"}
+    - {n: 0, label: "accounts, cookies or third-party requests needed to watch"}
+
+features:
+  kicker: What it does
+  title: Everything a channel needs, on a machine you own.
+  lead: "Studio for you, public pages for everyone else, and federation that never asks anyone to trust a server."
+  items:
+    - icon: key
+      title: Your key, your channel
+      text: "Each channel has its own key and a stable ID for life. Export it, import it on another node, and followers keep following."
+      list: ["Handle unique per node", "Higher catalog sequence after a move", "Your Sol profile is never published"]
+    - icon: film
+      title: Upload once, plays everywhere
+      text: "Workers probe each upload, then transcode it in a sandbox into an adaptive HLS ladder, a progressive MP4 and a thumbnail. Nothing is announced until it plays."
+      list: ["1080p down to 240p, never above the source", "WebVTT or SRT captions", "Public, unlisted, private, scheduled"]
+    - icon: broadcast
+      title: Livestreams from OBS
+      text: "Turn on ingest, schedule a stream and get an RTMP server and a key shown once. The control room shows bitrate, tracks, viewers and a preview."
+      list: ["90 s to reconnect before a stream ends", "Rotate or revoke keys", "Opt-in replays"]
+    - icon: chat
+      title: Chat with no accounts
+      text: "Anyone can read a stream's chat. Writing needs only a chat name on that node, with a small proof of work to slow scripts down."
+      list: ["Off, read-only, registered, approved, guest", "Slow mode and bounded history", "Delete, mute, ban, approve"]
+    - icon: mirror
+      title: Mirrors that can't lie
+      text: "Followers verify every catalog revision and every mirrored file against the signed digests before serving it. Replays and forks are refused."
+    - icon: shield
+      title: Players that don't give up
+      text: "If the node serving a video stops answering, the player moves to the next endpoint in the signed catalog and carries on where it was."
+    - icon: gauge
+      title: A node you can read
+      text: "Storage used and free, quotas, media jobs, live ingest, FFmpeg and sandbox checks, and egress per minute for the last hour."
+    - icon: globe
+      title: Two doors, kept apart
+      text: "The studio lives in the Sol app UI, or on a loopback port with a token. The public listener is separate, opt-in and read-only: published media, signed catalogs, viewer pages and open chat, and nothing else. Share it through Sol's onion publisher or an HTTPS proxy you run."
+      wide: true
+
+gallery:
+  kicker: Screens
+  title: The viewer's side and the creator's side.
+  lead: "All clips are original test footage made with FFmpeg. Public pages are dark; the studio follows the Sol kit's light and dark themes."
+  url: "raytube · "
+  theme: dark
+  items:
+    - {file: screens/watch.jpg, title: Watch, text: "Diving into the Mandelbrot set, with adaptive quality and captions.", path: /w/demo}
+    - {file: screens/live.jpg, title: Live with chat, text: "A livestream about 7 s behind live, with chat open to anyone with a name.", path: /live/demo}
+    - {file: screens/home.jpg, title: Home, text: "What this node publishes, no sign-in.", path: /}
+    - {file: screens/channel.jpg, title: Channel, text: "A channel page built from its signed catalog.", path: /c/demo}
+    - {file: screens/studio-videos.png, dark: screens/studio-videos-dark.png, title: Studio videos, text: "Every video with its state, visibility and link.", path: /studio/videos}
+    - {file: screens/studio-upload.png, dark: screens/studio-upload-dark.png, title: Upload, text: "Title, description, visibility, schedule, captions and a thumbnail.", path: /studio/upload}
+    - {file: screens/studio-live.png, dark: screens/studio-live-dark.png, title: Control room, text: "Ingest, a new stream and the health of the one that's live.", path: /studio/live}
+    - {file: screens/studio-node.png, dark: screens/studio-node-dark.png, title: Node and settings, text: "Storage, jobs, ingest, tools and egress.", path: /studio/node}
+    - {file: screens/phone-watch.jpg, form: phone, title: Watch on a phone, text: "The same page at 390 px wide."}
+    - {file: screens/phone-live.jpg, form: phone, title: Live on a phone, text: "Chat moves under the player."}
+    - {file: screens/phone-home.jpg, form: phone, title: Home on a phone, text: "Browse and search."}
+    - {file: screens/phone-studio.png, dark: screens/phone-studio-dark.png, form: phone, title: Studio on a phone, text: "Manage videos from anywhere you can reach your node."}
+    - {file: screens/phone-studio-live.png, dark: screens/phone-studio-live-dark.png, form: phone, title: Control room on a phone, text: "Watch a stream's health on the go."}
+
+toy: true
+
+flow:
+  kicker: How a video travels
+  title: From your upload to someone else's screen.
+  lead: "Every step is bounded, and every copy can be checked against your key."
+  steps:
+    - {title: Upload, text: "In the studio, with progress. Limits leave no files behind."}
+    - {title: Probe, text: "FFmpeg checks for a real video stream before any transcode."}
+    - {title: Transcode, text: "In a sandbox with no network and CPU, memory and time limits."}
+    - {title: Sign, text: "The channel's catalog gets a new sequence and the video's digests."}
+    - {title: Mirror, text: "Followers who opted in verify and serve a byte-identical copy."}
+    - {title: Play, text: "The player starts on the first endpoint that answers and fails over."}
+
+quick:
+  kicker: Try it
+  title: Two nodes, one command.
+  lead: "Needs Go 1.27+ and FFmpeg, plus mediamtx v1.22.1 for the livestream part. The demo makes an original test clip, publishes it, mirrors it on a second node and starts a stream with chat."
+  file: ~/Raytube
+  copy: make demo
+  lines:
+    - {k: cmd, t: "make demo"}
+    - {k: out, t: "Generating a 30 s test clip with FFmpeg..."}
+    - {k: out, t: "Transcoding.............. ready in 13.0 s"}
+    - {k: ok, t: "Mirroring.. verified copy on the mirror in 1.0 s"}
+    - {k: out, t: "Ready. Open these in any browser (no account needed to watch):"}
+    - {k: out, t: "  Watch on the origin   http://127.0.0.1:8080/w/rt1q5q…/cyyb3r…"}
+    - {k: out, t: "  Watch on the mirror   http://127.0.0.1:8081/w/rt1q5q…/cyyb3r…"}
+    - {k: cmt, t: "watch the player move to the mirror"}
+    - {k: cmd, t: "go run ./cmd/raytube demo --stop-origin-after 2m"}
+  checks:
+    - {b: Throwaway data., t: "Ctrl-C ends the demo and deletes it, unless you pass `--keep DIR`."}
+    - {b: Loopback only., t: "Put Tor, through Sol's onion publisher, or an HTTPS proxy in front to share it."}
+    - {b: Under Sol., t: "Install it like any Sol app; every studio action is also a Sol action."}
+
+measured:
+  kicker: Tested
+  title: What the browser tests saw.
+  lead: "`make browsertest` drives real Chromium against the two-node demo. These are from the last two full runs."
+  head: [Check, Result]
+  rows:
+    - ["Studio upload of an 8 s clip until it plays publicly", "Ready 4.5 to 6.5 s after upload"]
+    - ["Live page plays the stream", "First frame 0.2 s after load"]
+    - ["Chat: two browsers, first message with proof of work", "0.6 to 1.5 s"]
+    - ["Publisher drops, then comes back", "\"Reconnecting\" in 2 s, video again 5.2 s after return"]
+    - ["Stream ends, replay published", "Ready 25 to 45 s after the end"]
+    - ["Live: mediamtx at 720p, about 3 Mb/s", "1.8% of a core, 66 MB"]
+
+status:
+  kicker: Status
+  title: Early, and working.
+  lead: "Publish, play and mirror, livestreams with chat, and the studio work end to end. Nothing is released yet. The plan is in [TASKS.md](https://github.com/apv022/Raytube/blob/master/TASKS.md)."
+  done:
+    - {b: Publish and watch., t: "Adaptive HLS, captions, MP4 Range, desktop and phone."}
+    - {b: Livestream and chat., t: "Keys, states, reconnects, replays, chat modes and slow mode."}
+    - {b: Federation., t: "Signed catalogs, verified mirrors, failover, channel moves."}
+    - {b: Isolation., t: "Public, unlisted and private kept apart in catalog, media, API and search."}
+  todo:
+    - {b: Real Tor and real phones., t: "The onion path is written but not run here; Safari and iOS untested."}
+    - {b: "Playlists, comments and subscriptions.", t: "Next on the parity list."}
+    - {b: Spreading viewers across mirrors., t: "Players use the first endpoint that answers for now."}
+    - {b: Load testing., t: "Many concurrent viewers, over Tor and HTTPS."}
+
+cta:
+  title: Own your channel.
+  text: "No platform between you and the people who watch. Your key, your node, mirrors you pick, and a link anyone can open."

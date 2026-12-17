@@ -55,6 +55,10 @@ here.
 - [ ] Windows and macOS nodes (the media sandbox is Linux only today).
 - [ ] Operator docs for opt-in HTTPS adapters.
 
+## Website
+
+- [ ] Turn on the website. `site/` is the project website (muhssg; screenshots in `site/assets/screens/`, also used by README.md) and `.github/workflows/pages.yml` deploys it to https://apv022.github.io/Raytube/. The owner turns on Settings > Pages > Source: GitHub Actions, then re-runs the Pages workflow. Retake the screenshots when the pages change.
+
 ## Deferred ideas (not current build scope)
 
 - [ ] **Voluntary Raynix tips.** Revisit only after Raynix payments are ready and APV explicitly prioritizes it. Allow creators to opt in to direct tips, with a separate optional “Support this server” button. Viewers confirm in their own wallets; RayTube does not custody funds, take an automatic cut, or link payments to watch history. Keep watching account- and wallet-free; no pay-to-rank or token-gated chat. Planning only: do not implement this in the current Duet run.

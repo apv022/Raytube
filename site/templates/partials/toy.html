@@ -1,0 +1,49 @@
+<section class="sec" id="plan">
+  <div class="wrap">
+    <div class="sec-head rv"><span class="kicker">Plan your uplink</span><h2>How many people can watch at once?</h2>
+      <p>Followers cost almost nothing. People watching at the same moment cost upload bandwidth, because each one pulls roughly the rendition's rate. The rates here are the README's. Try stopping the origin to see the players move.</p></div>
+    <div class="plan toy rv" data-plan>
+      <div class="plan-ctl">
+        <div>
+          <label class="plan-lbl" for="pl-up">Upload speed per node <output data-o="up">20 Mb/s</output></label>
+          <input id="pl-up" type="range" min="5" max="200" step="1" value="20" data-k="up">
+        </div>
+        <fieldset>
+          <legend>Quality people pick <output data-o="rate">3.2 Mb/s each</output></legend>
+          <div class="chips" data-k="res" role="group">
+            <button type="button" data-v="1080" aria-pressed="false">1080p</button>
+            <button type="button" data-v="720" aria-pressed="true">720p</button>
+            <button type="button" data-v="480" aria-pressed="false">480p</button>
+            <button type="button" data-v="360" aria-pressed="false">360p</button>
+          </div>
+        </fieldset>
+        <div>
+          <label class="plan-lbl" for="pl-n">People watching right now <output data-o="n">12</output></label>
+          <input id="pl-n" type="range" min="1" max="60" step="1" value="12" data-k="n">
+        </div>
+        <fieldset>
+          <legend>Mirrors <output data-o="m">1</output></legend>
+          <div class="chips" data-k="m" role="group">
+            <button type="button" data-v="0" aria-pressed="false">None</button>
+            <button type="button" data-v="1" aria-pressed="true">1</button>
+            <button type="button" data-v="2" aria-pressed="false">2</button>
+            <button type="button" data-v="3" aria-pressed="false">3</button>
+          </div>
+        </fieldset>
+        <div class="plan-out" aria-live="polite">
+          <div class="plan-big" data-o="cap">6<small>people per node</small></div>
+          <p data-o="say">A 20 Mb/s uplink serves about 6 people at 720p.</p>
+        </div>
+      </div>
+      <div class="plan-stage">
+        <canvas data-plan-cv aria-hidden="true"></canvas>
+        <div class="legend"><span><i style="background:#dde1e7"></i>Quality they picked</span><span><i style="background:#f5a524"></i>Stepped down</span><span><i style="background:#e5484d"></i>Waiting</span></div>
+        <div class="plan-hud">
+          <div class="plan-msg" data-o="hud">Everyone is watching.</div>
+          <button type="button" class="btn btn-sm btn-kill" data-kill aria-pressed="false">{{ template "partials/icon.html" "x" }}<span>Stop the origin</span></button>
+        </div>
+      </div>
+      <p class="toy-note" style="grid-column:1/-1">A model for planning, not a benchmark. Players step down when a node's upload is full. With mirrors, each player starts on the first node that answers, so RayTube doesn't balance viewers between nodes yet; this sketch splits them roughly. Livestreams are served only by the origin. <noscript>The planner needs JavaScript: a 20 Mb/s uplink serves about 6 people at 720p or 20 at 360p.</noscript></p>
+    </div>
+  </div>
+</section>
