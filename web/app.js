@@ -233,6 +233,32 @@ function playlistName(value, rows, id) {
   if (rows.some((r) => r.id !== id && r.name.toLowerCase() === name.toLowerCase())) throw new Error("That playlist name is already used.");
   return name;
 }
+// Transfer files contain only independently verified public references, never titles or local IDs.
+const playlistTransferLimit = 8192;
+const playlistNewID = () => [...crypto.getRandomValues(new Uint8Array(12))].map((n) => n.toString(16).padStart(2, "0")).join("");
+function transferEntries(data) {
+  if (!data || data.version !== 1 || !Array.isArray(data.videos) || data.videos.length > 64 ||
+      !data.videos.every((r) => r && channelRef(r.ch) && videoRef(r.id))) throw new Error("Invalid playlist transfer file.");
+  const rows = [];
+  for (const {ch, id} of data.videos) if (!rows.some((x) => sameVideo(x, {ch, id}))) rows.push({ch, id});
+  return rows;
+}
+async function publicPlaylistEntries(entries) {
+  const catalogs = new Map(), result = [], signal = AbortSignal.timeout(8000);
+  for (const {ch, id} of transferEntries({version: 1, videos: entries})) {
+    if (!catalogs.has(ch)) {
+      const response = await fetch("/api/channel/" + encodeURIComponent(ch), {
+        credentials, cache: "no-store", redirect: "error", signal
+      });
+      if (!response.ok && response.status !== 404) throw new Error("Could not verify public videos. Try again.");
+      const catalog = response.ok ? await response.json() : null;
+      catalogs.set(ch, catalog?.channel === ch && Array.isArray(catalog.videos) ? catalog.videos : []);
+    }
+    const video = catalogs.get(ch).find((entry) => entry?.id === id && !entry.unlisted && typeof entry.title === "string");
+    if (video) result.push({ch, id, title: video.title.slice(0, 160)});
+  }
+  return result;
+}
 async function playlists() {
   document.title = "Playlists · RayTube";
   const id = new URLSearchParams(location.search).get("list"), rows = playlistsRead();
@@ -247,16 +273,35 @@ async function playlists() {
         playlists().catch(fail);
       } else {
         const current = playlistsRead();
-        const key = [...crypto.getRandomValues(new Uint8Array(12))].map((n) => n.toString(16).padStart(2, "0")).join("");
+        const key = playlistNewID();
         playlistsWrite([...current, { id: key, name: playlistName(input.value, current), videos: [] }]);
         location.assign(playlistURL(key));
       }
     } catch (e) { status.textContent = e.message; }
   }}, input, " ", el("button", { type: "submit", text: list ? "Rename playlist" : "Create playlist" }));
   if (!list) {
+    const file = el("input", { type: "file", accept: ".json,application/json", "aria-label": "Playlist transfer file", required: true });
+    const name = el("input", { required: true, maxlength: "60", "aria-label": "Imported playlist name" });
+    const importButton = el("button", { type: "submit", text: "Import public videos" });
+    const importForm = el("form", { class: "source", onsubmit: async (event) => {
+      event.preventDefault();
+      if (importButton.disabled) return;
+      importButton.disabled = true;
+      try {
+        const selected = file.files[0], requested = name.value;
+        if (!selected || selected.size > playlistTransferLimit) throw new Error("Choose a playlist JSON file of at most 8 KiB.");
+        const entries = transferEntries(JSON.parse(await selected.text()));
+        const videos = await publicPlaylistEntries(entries);
+        if (!videos.length) throw new Error("No known public videos to import.");
+        const current = playlistsRead(), key = playlistNewID();
+        playlistsWrite([...current, {id: key, name: playlistName(requested, current), videos}]);
+        location.assign(playlistURL(key));
+      } catch (error) { status.textContent = error.message; }
+      finally { importButton.disabled = false; }
+    }}, el("label", {}, "Imported playlist name ", name), " ", file, " ", importButton);
     render(el("h1", { text: "Playlists" }),
       el("p", { class: "source", text: id ? "That playlist is unavailable in this viewer." : "Saved only in this viewer, with no account or sync." }),
-      el("p", { class: "source" }, el("a", { href: "/watch-later", text: "Watch later" })), save, status,
+      el("p", { class: "source" }, el("a", { href: "/watch-later", text: "Watch later" })), save, importForm, status,
       el("ul", { class: "playlist-items" }, rows.map((r) => el("li", {}, el("a", { href: playlistURL(r.id), text: r.name })))));
     return;
   }
@@ -285,13 +330,29 @@ async function playlists() {
     cancel.focus();
   });
   deletion.append(askDelete);
+  const exportButton = button("Export public videos", "Export public videos", false, async () => {
+    exportButton.disabled = true;
+    try {
+      const entries = await publicPlaylistEntries(list.videos);
+      if (!entries.length) throw new Error("No known public videos to export.");
+      const data = JSON.stringify({version: 1, videos: entries.map(({ch, id}) => ({ch, id}))});
+      const url = URL.createObjectURL(new Blob([data], {type: "application/json"}));
+      const link = el("a", {href: url, download: "raytube-playlist.json"});
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = `Exported ${entries.length} public videos; omitted names and unavailable or non-public entries.`;
+    } catch (error) { status.textContent = error.message; }
+    finally { exportButton.disabled = false; }
+  });
   render(el("h1", { text: list.name }),
     el("p", { class: "source" }, el("a", { href: "/playlists", text: "All playlists" })), save, status,
     list.videos.length ? el("ol", { class: "playlist-items" }, list.videos.map((r, i) => el("li", {}, el("a", { href: watchLaterPath(r), text: r.title }), " ",
       button("Up", "Move up: " + r.title, !i, () => change(r, -1)), " ",
       button("Down", "Move down: " + r.title, i === list.videos.length - 1, () => change(r, 1)), " ",
       button("Remove", "Remove: " + r.title, false, () => change(r, 0))))) : el("p", { class: "source", text: "No videos saved here yet." }),
-    deletion);
+    exportButton, deletion);
 }
 function namedPlaylistControl(ch, id, title) {
   if (!channelRef(ch) || !videoRef(id)) return null;
@@ -358,6 +419,22 @@ async function watch(ch, vid) {
     if (okBase(b) && b !== location.origin && !bases.includes(b)) bases.push(b);
   }
   const video = el("video", { controls: true, playsinline: true, preload: "metadata", crossorigin: "anonymous" });
+  const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  const speedKey = "raytube:playback-speed:v1";
+  let rate = 1;
+  try {
+    const saved = Number(localStorage.getItem(speedKey));
+    if (speeds.includes(saved)) rate = saved;
+  } catch (_) {} // Playback still works when browser storage is unavailable.
+  const speed = el("select", {"aria-label": "Playback speed", onchange: () => {
+    const selected = Number(speed.value);
+    if (!speeds.includes(selected)) return;
+    rate = selected;
+    video.defaultPlaybackRate = video.playbackRate = rate;
+    try { localStorage.setItem(speedKey, String(rate)); } catch (_) {}
+  }}, speeds.map((n) => el("option", {value: n, selected: n === rate, text: n + "×"})));
+  video.defaultPlaybackRate = video.playbackRate = rate;
+  video.addEventListener("loadedmetadata", () => { video.playbackRate = rate; });
   const overlay = el("div", { class: "overlay" });
   const source = el("div", { class: "source" });
   render(el("div", { class: "watch solo" }, el("div", {},
@@ -365,7 +442,8 @@ async function watch(ch, vid) {
     el("div", { class: "meta" }, el("h1", { text: d.title }),
       el("a", { class: "ch", href: "/c/" + d.channel, text: `${d.profile ? d.profile.name + " @" + d.profile.handle : d.channel}` }),
       el("span", { class: "muted", text: " · " + when(d.published) + (d.unlisted ? " · Unlisted" : "") }),
-      watchLaterControl(ch, vid, d.title), namedPlaylistControl(ch, vid, d.title)),
+      watchLaterControl(ch, vid, d.title), namedPlaylistControl(ch, vid, d.title),
+      el("label", {}, "Playback speed ", speed)),
     d.description ? el("div", { class: "desc", text: d.description }) : null, source)));
   if (!bases.length) { overlay.textContent = "No node can serve this video right now."; RT.state = "unavailable"; return; }
 

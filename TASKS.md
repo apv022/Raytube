@@ -39,7 +39,9 @@ here.
 
 ## M4: Creator and viewer parity (next)
 
-- [ ] Playlist sharing/export and optional Sol device sync. Accountless browser-local Watch later and up to 16 named playlists already support add/dedupe, reorder, rename, persistence and explicit removal (320 px Chromium fixture). Named lists are never public routes exposing a stored list, and merely saving does not change video visibility.
+- [x] Public-only playlist transfer: download/import bounded JSON of stable IDs only; verify against current known published catalogs, deduplicate, and do not transfer local names, titles, endpoints, unavailable or private/unlisted entries (320 px Chromium transfer regression).
+- [ ] Shareable hosted playlists and optional Sol device sync. Accountless browser-local Watch later and up to 16 named playlists already support add/dedupe, reorder, rename, persistence and explicit removal (320 px Chromium fixture). Named lists are never public routes exposing a stored list, and merely saving does not change video visibility.
+- [x] Keyboard-accessible playback speed: 0.5×–2× preference persists on this viewer origin and applies after a source reload (desktop and phone-width Chromium). Manual rendition selection and searchable caption transcripts remain separate; see [PeerTube watch controls](https://docs.joinpeertube.org/use/watch-video).
 - [ ] Comments on videos. Decide the model first (origin-hosted, like chat).
 - [x] Accountless Following page: add/remove channel, save on this origin, and retain across reload (320 px Chromium UI fixture). Cross-device subscription sync is not implied.
 - [x] Import a video file already on the node (`TestImportNodeLocalPrivateClip`: real FFmpeg, invalid paths rejected, source retained, private clip not listed publicly).

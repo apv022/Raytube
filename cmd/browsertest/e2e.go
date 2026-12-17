@@ -161,6 +161,18 @@ func vodChecks(ctx context.Context, b *browser, r *report, name, url string, w, 
 	if err := b.waitJS(ctx, watchReady, 20*time.Second); err != nil {
 		return err
 	}
+	if err := b.eval(`(()=>{const speed=document.querySelector('[aria-label="Playback speed"]');speed.value="1.25";speed.dispatchEvent(new Event("change",{bubbles:true}))})()`, nil); err != nil {
+		return err
+	}
+	if err := b.navigate(url); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `RT.video?.playbackRate===1.25 && document.querySelector('[aria-label="Playback speed"]').value==="1.25"`, 15*time.Second); err != nil {
+		return fmt.Errorf("keyboard-accessible playback speed persists on reload: %w", err)
+	}
+	if err := b.eval(`(()=>{const speed=document.querySelector('[aria-label="Playback speed"]');speed.value="1";speed.dispatchEvent(new Event("change",{bubbles:true}))})()`, nil); err != nil {
+		return err
+	}
 	if err := tapPlay(b); err != nil {
 		return err
 	}
@@ -316,6 +328,28 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 	}
 	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("main ol a")].some(a=>a.pathname.endsWith(%q))`, "/"+d.Video), 10*time.Second); err != nil {
 		return fmt.Errorf("private named playlist retained video: %w", err)
+	}
+	if err := b.eval(`(()=>{const rows=JSON.parse(localStorage.getItem("raytube:playlists:v1"));const row=rows.find(r=>r.name==="Fixture playlist");row.videos.push({ch:row.videos[0].ch,id:"aaaaaaaaaaaaaaaa",title:"Unpublished sentinel"});localStorage.setItem("raytube:playlists:v1",JSON.stringify(rows));const make=URL.createObjectURL;URL.createObjectURL=(blob)=>{blob.text().then(text=>window.playlistTransfer=text);return make.call(URL,blob)};const click=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download!=="raytube-playlist.json")click.call(this)};[...document.querySelectorAll("button")].find(x=>x.textContent==="Export public videos").click()})()`, nil); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `(()=>{const raw=window.playlistTransfer;if(!raw)return false;const v=JSON.parse(raw);return v.version===1&&v.videos.length===1&&Object.keys(v.videos[0]).sort().join(",")==="ch,id"&&!raw.includes("Fixture playlist")&&!raw.includes("Unpublished sentinel")})()`, 12*time.Second); err != nil {
+		return fmt.Errorf("playlist export must only contain public IDs: %w", err)
+	}
+	rawTransfer, err := js[string](b, `window.playlistTransfer`)
+	if err != nil {
+		return err
+	}
+	if err := b.navigate(d.Origin.Studio + "/playlists"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `!!document.querySelector('input[type="file"]')`, 10*time.Second); err != nil {
+		return err
+	}
+	if err := b.eval(fmt.Sprintf(`(()=>{const payload=JSON.parse(%q);payload.videos.push(payload.videos[0],{ch:payload.videos[0].ch,id:"aaaaaaaaaaaaaaaa"});const input=document.querySelector('input[type="file"]');const dt=new DataTransfer();dt.items.add(new File([JSON.stringify(payload)],"playlist.json"));input.files=dt.files;document.querySelector('[aria-label="Imported playlist name"]').value="Restored playlist";input.form.requestSubmit()})()`, rawTransfer), nil); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `document.querySelector("main h1")?.textContent==="Restored playlist" && document.querySelectorAll("main ol a").length===1`, 12*time.Second); err != nil {
+		return fmt.Errorf("playlist import round trip and deduplication: %w", err)
 	}
 	clip := filepath.Join(root, "studio-upload.mp4")
 	if err := standalone.MakeFixture(ctx, "ffmpeg", clip, 8); err != nil {

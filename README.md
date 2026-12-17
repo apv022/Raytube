@@ -31,6 +31,11 @@ executing it. It registers RayTube with the running Sol app host and installs th
 The manual preparation workflow is not a release: until an authorized stable release
 exists, this installer fails without replacing anything.
 
+Named viewer playlists stay in this browser by default. **Export public videos** makes a JSON file of
+only stable public video references already verified by this viewer's catalogs; it is not a backup of
+private or unlisted links. Names, titles and endpoints are not exported. Import checks references
+against the receiving viewer's catalogs and saves a newly named local list.
+
 ## Screenshots
 
 The website is [apv022.github.io/Raytube](https://apv022.github.io/Raytube/), built from
