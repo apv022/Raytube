@@ -408,6 +408,56 @@ function attach(video, src, live, onFatal) {
   return undefined;
 }
 
+// TextTrack provides parsed, already-authorized cues; never mount cue markup as HTML.
+function captionTranscript(video) {
+  const search = el("input", {type: "search", maxlength: 120, "aria-label": "Search transcript"});
+  const result = el("ol", {class: "playlist-items"}), status = el("p", {role: "status"});
+  const view = el("details", {}, el("summary", {text: "Caption transcript"}),
+    el("label", {}, "Search transcript ", search), status, result);
+  let element = null, hiddenByUs = null, failed = false;
+  function release() {
+    if (hiddenByUs?.mode === "hidden") hiddenByUs.mode = "disabled";
+    hiddenByUs = null;
+  }
+  function draw() {
+    if (!view.open) return;
+    result.replaceChildren();
+    if (!element) { status.textContent = "No caption transcript is available."; return; }
+    if (failed) { status.textContent = "Could not load captions."; return; }
+    const cues = element.track.cues;
+    if (!cues) { status.textContent = "Loading captions…"; return; }
+    const query = search.value.trim().toLowerCase();
+    let displayed = 0;
+    for (let i = 0; i < Math.min(cues.length, 5000); i++) {
+      const cue = cues[i], start = cue.startTime;
+      if (!Number.isFinite(start) || start < 0) continue;
+      const label = (cue.getCueAsHTML?.().textContent || cue.text || "").slice(0, 2000);
+      if (!label.toLowerCase().includes(query)) continue;
+      if (displayed++ >= 100) break;
+      result.append(el("li", {}, el("button", {type: "button", text: dur(start), "aria-label": "Seek to " + dur(start),
+        onclick: () => { video.currentTime = start; }}), " ", label));
+    }
+    status.textContent = displayed ? (displayed > 100 ? "First 100 matching captions." : displayed + " matching captions.") : "No matching captions.";
+  }
+  function activate() {
+    if (element?.track.mode === "disabled") {
+      hiddenByUs = element.track;
+      hiddenByUs.mode = "hidden";
+    }
+    draw();
+  }
+  view.addEventListener("toggle", () => view.open ? activate() : (release(), result.replaceChildren()));
+  search.addEventListener("input", draw);
+  return {view, set(track) {
+    release();
+    element = track;
+    failed = false;
+    track?.addEventListener("load", () => { if (element === track) draw(); });
+    track?.addEventListener("error", () => { if (element === track) { failed = true; draw(); } });
+    if (view.open) activate();
+  }};
+}
+
 async function watch(ch, vid) {
   RT.page = "watch";
   const d = await api(`/api/video/${encodeURIComponent(ch)}/${encodeURIComponent(vid)}`);
@@ -420,6 +470,7 @@ async function watch(ch, vid) {
   }
   const video = el("video", { controls: true, playsinline: true, preload: "metadata", crossorigin: "anonymous" });
   const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  const transcript = captionTranscript(video);
   const speedKey = "raytube:playback-speed:v1";
   let rate = 1;
   try {
@@ -443,7 +494,7 @@ async function watch(ch, vid) {
       el("a", { class: "ch", href: "/c/" + d.channel, text: `${d.profile ? d.profile.name + " @" + d.profile.handle : d.channel}` }),
       el("span", { class: "muted", text: " · " + when(d.published) + (d.unlisted ? " · Unlisted" : "") }),
       watchLaterControl(ch, vid, d.title), namedPlaylistControl(ch, vid, d.title),
-      el("label", {}, "Playback speed ", speed)),
+      el("label", {}, "Playback speed ", speed), transcript.view),
     d.description ? el("div", { class: "desc", text: d.description }) : null, source)));
   if (!bases.length) { overlay.textContent = "No node can serve this video right now."; RT.state = "unavailable"; return; }
 
@@ -472,6 +523,7 @@ async function watch(ch, vid) {
     for (const t of [...video.querySelectorAll("track")]) t.remove();
     (manifest.captions || []).forEach((c, k) => video.append(el("track", { kind: "captions", srclang: c.lang, label: c.label || c.lang,
       src: mediaURL(base, ch, vid, c.path), default: k === 0 })));
+    transcript.set(video.querySelector("track"));
     if (manifest.thumbnail) video.poster = mediaURL(base, ch, vid, manifest.thumbnail);
     const onFatal = (why) => next(why);
     hls = attach(video, mediaURL(base, ch, vid, manifest.master), false, onFatal);

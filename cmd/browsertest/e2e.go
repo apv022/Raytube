@@ -207,6 +207,15 @@ func vodChecks(ctx context.Context, b *browser, r *report, name, url string, w, 
 	}
 	cues, _ := js[float64](b, `RT.video.textTracks[0].cues.length`)
 	r.set(name+"_caption_cues", cues)
+	if err := b.eval(`[...document.querySelectorAll("summary")].find(x=>x.textContent==="Caption transcript").click()`, nil); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `!!document.querySelector('details[open] ol button[aria-label^="Seek to"]')`, 15*time.Second); err != nil {
+		return fmt.Errorf("parsed caption transcript: %w", err)
+	}
+	if err := b.eval(`(()=>{const s=document.querySelector('[aria-label="Search transcript"]');s.value="unlikely-no-caption-zyx";s.dispatchEvent(new Event("input"));if(document.querySelector('details[open] ol button'))throw Error("search did not filter");s.value="";s.dispatchEvent(new Event("input"));document.querySelector('details[open] ol button').click()})()`, nil); err != nil {
+		return fmt.Errorf("transcript search or seek: %w", err)
+	}
 	dur, _ := js[float64](b, `RT.video.duration`)
 	target := dur * 0.75
 	s := time.Now()
