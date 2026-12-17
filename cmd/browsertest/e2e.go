@@ -255,6 +255,68 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 	if resp.StatusCode != http.StatusUnauthorized {
 		return fmt.Errorf("studio without a token answered %d", resp.StatusCode)
 	}
+	if err := b.viewport(390, 844, true); err != nil {
+		return err
+	}
+	if err := b.navigate(d.Origin.Studio + "/?token=" + d.Origin.Token); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `document.body.hasAttribute("data-sol-watch") && !!document.querySelector("main a.card[href^='/w/']")`, 20*time.Second); err != nil {
+		return fmt.Errorf("private Watch library: %w", err)
+	}
+	if err := b.eval(`document.querySelector("main a.card[href^='/w/']").click()`, nil); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, watchReady, 20*time.Second); err != nil {
+		return fmt.Errorf("private Watch player: %w", err)
+	}
+	if err := tapPlay(b); err != nil {
+		return err
+	}
+	if err := waitPlaying(ctx, b, 1, 30*time.Second); err != nil {
+		return fmt.Errorf("private Watch playback: %w", err)
+	}
+	if err := b.eval(`document.querySelector("main button[aria-pressed=false]").click()`, nil); err != nil {
+		return fmt.Errorf("save private Watch video: %w", err)
+	}
+	if err := b.navigate(d.Origin.Studio + "/watch-later"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("main ol a")].some(a=>a.pathname.endsWith(%q))`, "/"+d.Video), 10*time.Second); err != nil {
+		return fmt.Errorf("private Watch later playlist: %w", err)
+	}
+	watchURL := d.Origin.Studio + "/w/" + d.Channel + "/" + d.Video
+	if err := b.navigate(d.Origin.Studio + "/playlists"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `!!document.querySelector('input[aria-label="Playlist name"]')`, 10*time.Second); err != nil {
+		return fmt.Errorf("private playlist creation form: %w", err)
+	}
+	if err := b.eval(`(()=>{const i=document.querySelector('input[aria-label="Playlist name"]');i.value="Fixture playlist";i.form.requestSubmit()})()`, nil); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `location.search.startsWith("?list=") && document.querySelector("main h1")?.textContent==="Fixture playlist"`, 10*time.Second); err != nil {
+		return fmt.Errorf("private named playlist creation: %w", err)
+	}
+	playlistURL, err := js[string](b, `location.href`)
+	if err != nil {
+		return err
+	}
+	if err := b.navigate(watchURL); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `!!document.querySelector('select[aria-label="Add to playlist"]')`, 10*time.Second); err != nil {
+		return fmt.Errorf("private Watch named-playlist control: %w", err)
+	}
+	if err := b.eval(`document.querySelector('select[aria-label="Add to playlist"]').form.requestSubmit()`, nil); err != nil {
+		return err
+	}
+	if err := b.navigate(playlistURL); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("main ol a")].some(a=>a.pathname.endsWith(%q))`, "/"+d.Video), 10*time.Second); err != nil {
+		return fmt.Errorf("private named playlist retained video: %w", err)
+	}
 	clip := filepath.Join(root, "studio-upload.mp4")
 	if err := standalone.MakeFixture(ctx, "ffmpeg", clip, 8); err != nil {
 		return err
@@ -262,7 +324,7 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 	if err := b.viewport(1280, 800, false); err != nil {
 		return err
 	}
-	if err := b.navigate(d.Origin.Studio + "/?token=" + d.Origin.Token); err != nil {
+	if err := b.navigate(d.Origin.Studio + "/studio?token=" + d.Origin.Token); err != nil {
 		return err
 	}
 	if err := b.waitJS(ctx, `[...document.querySelectorAll(".vrow .t")].some(t=>t.textContent==="Test pattern with a tone")`, 20*time.Second); err != nil {
@@ -355,7 +417,22 @@ func catalogChecks(ctx context.Context, b *browser, d *standalone.Demo) error {
 	if err := b.navigate(d.Origin.Public + "/c/" + d.Channel); err != nil {
 		return err
 	}
-	return b.waitJS(ctx, fmt.Sprintf(`document.body.innerText.includes("signed catalog") && [...document.querySelectorAll("a.card")].some(a=>a.href.includes(%q))`, d.Video), 15*time.Second)
+	if err := b.waitJS(ctx, fmt.Sprintf(`document.body.innerText.includes("signed catalog") && [...document.querySelectorAll("a.card")].some(a=>a.href.includes(%q))`, d.Video), 15*time.Second); err != nil {
+		return err
+	}
+	if err := b.eval(`document.querySelector('main button[aria-pressed="false"]').click()`, nil); err != nil {
+		return err
+	}
+	if err := b.navigate(d.Origin.Public + "/subscriptions"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("main a")].some(a=>a.pathname === %q)`, "/c/"+d.Channel), 10*time.Second); err != nil {
+		return fmt.Errorf("saved subscription: %w", err)
+	}
+	if err := b.eval(`document.querySelector("main button").click()`, nil); err != nil {
+		return err
+	}
+	return b.waitJS(ctx, `document.querySelector("main").textContent.includes("No followed channels")`, 10*time.Second)
 }
 
 func liveChecks(ctx context.Context, b, phone *browser, d *standalone.Demo, r *report, step func(string, func() error) error) error {

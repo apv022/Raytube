@@ -59,8 +59,8 @@ Ready. Open these in any browser (no account needed to watch):
 	fmt.Printf(`
 Studios (your own devices only; the link carries a token):
 
-  Origin studio         %s/?token=%s
-  Mirror studio         %s/?token=%s
+  Origin studio         %s/studio?token=%s
+  Mirror studio         %s/studio?token=%s
 
 CLI example:            raytube do raytube.videos --studio %s --data %s
 

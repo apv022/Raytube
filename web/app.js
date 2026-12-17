@@ -5,6 +5,9 @@
 "use strict";
 (() => {
 const main = document.getElementById("main");
+const inSol = document.body.hasAttribute("data-sol-watch");
+// The owner’s session is needed only on the private origin, never on a mirror origin.
+const credentials = inSol ? "same-origin" : "omit";
 // window.RT exposes the player's state (read-only) for people debugging playback and for tests.
 const RT = (window.RT = { page: "", source: "", state: "", error: "", failovers: 0, latency: null });
 
@@ -21,7 +24,7 @@ function el(tag, attrs, ...kids) {
   return e;
 }
 const api = async (p) => {
-  const r = await fetch(p, { credentials: "omit" });
+  const r = await fetch(p, { credentials });
   if (!r.ok) throw new Error(r.status === 404 ? "Not found" : "Error " + r.status);
   return r.json();
 };
@@ -37,7 +40,7 @@ const when = (t) => {
 // Only http(s) endpoints from a verified catalog are ever used as media bases.
 const okBase = (u) => typeof u === "string" && /^https?:\/\/[^\s/]+$/.test(u.replace(/\/+$/, ""));
 const mediaURL = (base, ch, vid, file) => `${base || ""}/c/${encodeURIComponent(ch)}/v/${encodeURIComponent(vid)}/${file.split("/").map(encodeURIComponent).join("/")}`;
-const watchHref = (l) => (l.here || !l.endpoint ? "" : l.endpoint) + `/w/${l.channel}/${l.id}`;
+const watchHref = (l) => (inSol || l.here || !l.endpoint ? "" : l.endpoint) + `/w/${l.channel}/${l.id}`;
 
 function card(l) {
   const base = l.here ? "" : l.endpoint || "";
@@ -77,11 +80,248 @@ async function search() {
     d.videos.length ? el("div", { class: "grid" }, d.videos.map(card)) : el("p", { class: "muted", text: "Nothing matched." }));
 }
 
+// Subscriptions are origin-local viewer preferences, not a host-side or public grant.
+const subscriptionKey = "raytube:subscriptions:v1";
+const channelRef = (x) => typeof x === "string" && /^rt1[a-z2-7]{52}$/.test(x);
+function subscriptionsRead() {
+  const raw = localStorage.getItem(subscriptionKey) || "[]";
+  if (raw.length > 40000) throw new Error("Saved subscriptions exceed their storage limit.");
+  const data = JSON.parse(raw);
+  if (!Array.isArray(data) || data.length > 128) throw new Error("Saved subscriptions are invalid.");
+  return data.filter((x) => x && channelRef(x.id) && typeof x.name === "string" && x.name.length <= 160);
+}
+function subscriptionsWrite(rows) {
+  if (rows.length > 128) throw new Error("Unfollow a channel before adding another (128 maximum).");
+  localStorage.setItem(subscriptionKey, JSON.stringify(rows));
+}
+async function subscriptions() {
+  document.title = "Following · RayTube";
+  const rows = subscriptionsRead();
+  const status = el("p", { role: "status" });
+  const list = el("div", { class: "chips" }, rows.map((row) => {
+    const item = el("p", {}, el("a", { href: "/c/" + encodeURIComponent(row.id), text: row.name }), " ",
+      el("button", { type: "button", "aria-label": "Unfollow " + row.name, text: "Unfollow", onclick: () => {
+        try {
+          subscriptionsWrite(subscriptionsRead().filter((x) => x.id !== row.id));
+          subscriptions().catch(fail);
+        } catch (e) { status.textContent = e.message; }
+      }}));
+    return item;
+  }));
+  render(el("h1", { text: "Following" }),
+    el("p", { class: "source" }, el("a", { href: "/watch-later", text: "Watch later" }), " · ", el("a", { href: "/playlists", text: "Playlists" })),
+    el("p", { class: "muted", text: "Saved only in this viewer, with no account or sync." }), status,
+    rows.length ? list : el("p", { text: "No followed channels. Open a channel and choose Follow." }));
+}
+function followControl(id, name) {
+  const status = el("span", { role: "status" });
+  const button = el("button", { type: "button", text: "Follow" });
+  const update = (rows) => {
+    const following = rows.some((x) => x.id === id);
+    button.textContent = following ? "Unfollow" : "Follow";
+    button.setAttribute("aria-pressed", String(following));
+  };
+  if (!channelRef(id)) return null;
+  try { update(subscriptionsRead()); }
+  catch (e) { button.disabled = true; status.textContent = e.message; }
+  button.addEventListener("click", () => {
+    try {
+      const rows = subscriptionsRead();
+      const without = rows.filter((x) => x.id !== id);
+      const next = without.length === rows.length ? [...rows, { id, name: String(name).slice(0, 160) }] : without;
+      subscriptionsWrite(next);
+      update(next);
+      status.textContent = "";
+    } catch (e) { status.textContent = e.message; }
+  });
+  return el("div", {}, button, status);
+}
+
+const watchLaterKey = "raytube:watch-later:v1";
+const videoRef = (x) => typeof x === "string" && /^[a-z2-7]{16}$/.test(x);
+const watchLaterPath = (x) => "/w/" + encodeURIComponent(x.ch) + "/" + encodeURIComponent(x.id);
+const sameVideo = (a, b) => a.ch === b.ch && a.id === b.id;
+function watchLaterRead() {
+  const raw = localStorage.getItem(watchLaterKey) || "[]";
+  if (raw.length > 50000) throw new Error("The saved list exceeds its storage limit.");
+  const rows = JSON.parse(raw);
+  if (!Array.isArray(rows) || rows.length > 128) throw new Error("The saved list is invalid.");
+  return rows.filter((r) => r && channelRef(r.ch) && videoRef(r.id) && typeof r.title === "string" && r.title.length <= 160);
+}
+function watchLaterWrite(rows) {
+  if (rows.length > 128) throw new Error("Remove a video before saving another (128 maximum).");
+  localStorage.setItem(watchLaterKey, JSON.stringify(rows));
+}
+async function watchLater() {
+  document.title = "Watch later · RayTube";
+  const status = el("p", { role: "status" }), rows = watchLaterRead();
+  const change = (i, delta) => {
+    try {
+      const next = watchLaterRead(), at = next.findIndex((r) => sameVideo(r, rows[i]));
+      if (at < 0) return watchLater().catch(fail);
+      if (!delta) next.splice(at, 1);
+      else {
+        const to = at + delta;
+        if (to < 0 || to >= next.length) return;
+        [next[at], next[to]] = [next[to], next[at]];
+      }
+      watchLaterWrite(next);
+      watchLater().catch(fail);
+    } catch (e) { status.textContent = e.message; }
+  };
+  const button = (title, label, disabled, onclick) => el("button", { text: title, "aria-label": label, disabled, onclick, type: "button" });
+  render(el("h1", { text: "Watch later" }), el("p", { class: "source", text: "Saved only in this viewer. Availability still depends on the video host." }), status,
+    rows.length ? el("ol", {}, rows.map((r, i) => el("li", {}, el("a", { href: watchLaterPath(r), text: r.title }), " ",
+      button("Up", "Move up: " + r.title, i === 0, () => change(i, -1)), " ",
+      button("Down", "Move down: " + r.title, i === rows.length - 1, () => change(i, 1)), " ",
+      button("Remove", "Remove: " + r.title, false, () => change(i, 0))))) : el("p", { class: "source", text: "Your list is empty." }));
+}
+function watchLaterControl(ch, id, title) {
+  if (!channelRef(ch) || !videoRef(id)) return null;
+  const ref = { ch, id, title: String(title).slice(0, 160) };
+  const status = el("span", { role: "status" }), button = el("button", { type: "button", text: "Save for later" });
+  const update = (rows) => {
+    const saved = rows.some((x) => sameVideo(x, ref));
+    button.textContent = saved ? "Remove from Watch later" : "Save for later";
+    button.setAttribute("aria-pressed", String(saved));
+  };
+  try { update(watchLaterRead()); }
+  catch (e) { button.disabled = true; status.textContent = e.message; }
+  button.addEventListener("click", () => {
+    try {
+      const rows = watchLaterRead();
+      const without = rows.filter((item) => !sameVideo(item, ref));
+      const next = without.length === rows.length ? [...rows, ref] : without;
+      watchLaterWrite(next);
+      update(next);
+      status.textContent = "";
+    } catch (e) { status.textContent = e.message; }
+  });
+  return el("p", {}, button, " ", el("a", { href: "/watch-later", text: "Watch later" }), " ", status);
+}
+
+// Named playlists are private to this origin/profile; only stable channel and video IDs are saved.
+const playlistsKey = "raytube:playlists:v1";
+const playlistIDOK = (id) => typeof id === "string" && /^[a-f0-9]{24}$/.test(id);
+const validEntry = (r) => r && channelRef(r.ch) && videoRef(r.id) && typeof r.title === "string" && r.title.length <= 160;
+function playlistsRead() {
+  const raw = localStorage.getItem(playlistsKey) || "[]";
+  if (raw.length > 320000) throw new Error("Saved playlists exceed their storage limit.");
+  const rows = JSON.parse(raw);
+  if (!Array.isArray(rows) || rows.length > 16 || !rows.every((r) => r && playlistIDOK(r.id) &&
+    typeof r.name === "string" && r.name.trim() === r.name && r.name.length > 0 && r.name.length <= 60 &&
+    Array.isArray(r.videos) && r.videos.length <= 64 && r.videos.every(validEntry))) throw new Error("Saved playlists are invalid.");
+  return rows;
+}
+function playlistsWrite(rows) {
+  if (rows.length > 16) throw new Error("Remove a playlist before adding another (16 maximum).");
+  const raw = JSON.stringify(rows);
+  if (raw.length > 320000) throw new Error("Saved playlists exceed their storage limit.");
+  localStorage.setItem(playlistsKey, raw);
+}
+function updatePlaylist(id, update) {
+  const rows = playlistsRead();
+  const at = rows.findIndex((x) => x.id === id);
+  if (at < 0) throw new Error("This playlist no longer exists.");
+  update(rows[at], rows, at);
+  playlistsWrite(rows);
+}
+const playlistURL = (id) => "/playlists?list=" + encodeURIComponent(id);
+function playlistName(value, rows, id) {
+  const name = value.trim();
+  if (!name || name.length > 60) throw new Error("Enter a playlist name of up to 60 characters.");
+  if (rows.some((r) => r.id !== id && r.name.toLowerCase() === name.toLowerCase())) throw new Error("That playlist name is already used.");
+  return name;
+}
+async function playlists() {
+  document.title = "Playlists · RayTube";
+  const id = new URLSearchParams(location.search).get("list"), rows = playlistsRead();
+  const list = rows.find((x) => x.id === id);
+  const status = el("p", { role: "status" });
+  const input = el("input", { type: "text", maxlength: "60", value: list ? list.name : "", required: true, "aria-label": "Playlist name" });
+  const save = el("form", { class: "source", onsubmit: (e) => {
+    e.preventDefault();
+    try {
+      if (list) {
+        updatePlaylist(id, (row, current) => { row.name = playlistName(input.value, current, id); });
+        playlists().catch(fail);
+      } else {
+        const current = playlistsRead();
+        const key = [...crypto.getRandomValues(new Uint8Array(12))].map((n) => n.toString(16).padStart(2, "0")).join("");
+        playlistsWrite([...current, { id: key, name: playlistName(input.value, current), videos: [] }]);
+        location.assign(playlistURL(key));
+      }
+    } catch (e) { status.textContent = e.message; }
+  }}, input, " ", el("button", { type: "submit", text: list ? "Rename playlist" : "Create playlist" }));
+  if (!list) {
+    render(el("h1", { text: "Playlists" }),
+      el("p", { class: "source", text: id ? "That playlist is unavailable in this viewer." : "Saved only in this viewer, with no account or sync." }),
+      el("p", { class: "source" }, el("a", { href: "/watch-later", text: "Watch later" })), save, status,
+      el("ul", { class: "playlist-items" }, rows.map((r) => el("li", {}, el("a", { href: playlistURL(r.id), text: r.name })))));
+    return;
+  }
+  const change = (ref, delta) => {
+    try {
+      updatePlaylist(id, (r) => {
+        const at = r.videos.findIndex((x) => sameVideo(x, ref));
+        if (at < 0) return;
+        if (!delta) r.videos.splice(at, 1);
+        else if (at + delta >= 0 && at + delta < r.videos.length) {
+          [r.videos[at], r.videos[at + delta]] = [r.videos[at + delta], r.videos[at]];
+        }
+      });
+      playlists().catch(fail);
+    } catch (e) { status.textContent = e.message; }
+  };
+  const button = (text, label, disabled, onclick) => el("button", { text, "aria-label": label, disabled, onclick, type: "button" });
+  const deletion = el("p", { class: "source" });
+  const askDelete = button("Delete playlist", "Delete playlist", false, () => {
+    const confirm = button("Delete local playlist", "Delete local playlist", false, () => {
+      try { updatePlaylist(id, (_, current, at) => { current.splice(at, 1); }); location.assign("/playlists"); }
+      catch (e) { status.textContent = e.message; }
+    });
+    const cancel = button("Cancel", "Cancel playlist deletion", false, () => { deletion.replaceChildren(askDelete); askDelete.focus(); });
+    deletion.replaceChildren("Delete this local playlist? This won’t delete any videos. ", cancel, " ", confirm);
+    cancel.focus();
+  });
+  deletion.append(askDelete);
+  render(el("h1", { text: list.name }),
+    el("p", { class: "source" }, el("a", { href: "/playlists", text: "All playlists" })), save, status,
+    list.videos.length ? el("ol", { class: "playlist-items" }, list.videos.map((r, i) => el("li", {}, el("a", { href: watchLaterPath(r), text: r.title }), " ",
+      button("Up", "Move up: " + r.title, !i, () => change(r, -1)), " ",
+      button("Down", "Move down: " + r.title, i === list.videos.length - 1, () => change(r, 1)), " ",
+      button("Remove", "Remove: " + r.title, false, () => change(r, 0))))) : el("p", { class: "source", text: "No videos saved here yet." }),
+    deletion);
+}
+function namedPlaylistControl(ch, id, title) {
+  if (!channelRef(ch) || !videoRef(id)) return null;
+  const ref = { ch, id, title: String(title).slice(0, 160) };
+  const status = el("span", { role: "status" }), link = el("a", { href: "/playlists", text: "Playlists" });
+  try {
+    const rows = playlistsRead();
+    if (!rows.length) return el("p", {}, link);
+    const list = el("select", { "aria-label": "Add to playlist" }, rows.map((r) => el("option", { value: r.id, text: r.name })));
+    return el("form", { class: "playlist-controls", onsubmit: (e) => {
+      e.preventDefault();
+      try {
+        let added = false;
+        updatePlaylist(list.value, (r) => {
+          if (r.videos.some((v) => sameVideo(v, ref))) return;
+          if (r.videos.length >= 64) throw new Error("This playlist already holds 64 videos.");
+          r.videos.push(ref); added = true;
+        });
+        status.textContent = added ? "Saved to playlist." : "Already in this playlist.";
+      } catch (err) { status.textContent = err.message; }
+    }}, list, " ", el("button", { type: "submit", text: "Add to playlist" }), " ", link, " ", status);
+  } catch (e) { return el("p", {}, link, " ", e.message); }
+}
+
 async function channel(ch) {
   const d = await api("/api/channel/" + encodeURIComponent(ch));
   document.title = d.profile.name + " · RayTube";
   render(el("div", { class: "profile" }, el("div", {}, el("h1", { text: d.profile.name }),
       el("div", { class: "muted", text: `@${d.profile.handle} · ${d.videos.length} videos` }))),
+    followControl(d.channel, d.profile.name),
     d.profile.description ? el("div", { class: "desc", text: d.profile.description }) : null,
     d.live.length ? el("div", {}, el("h2", { text: "Live" }), el("div", { class: "grid" },
       d.live.map((x) => liveCard({ ...x, channel: d.channel, handle: d.profile.handle })))) : null,
@@ -124,7 +364,8 @@ async function watch(ch, vid) {
     el("div", { class: "player" }, video, overlay),
     el("div", { class: "meta" }, el("h1", { text: d.title }),
       el("a", { class: "ch", href: "/c/" + d.channel, text: `${d.profile ? d.profile.name + " @" + d.profile.handle : d.channel}` }),
-      el("span", { class: "muted", text: " · " + when(d.published) + (d.unlisted ? " · Unlisted" : "") })),
+      el("span", { class: "muted", text: " · " + when(d.published) + (d.unlisted ? " · Unlisted" : "") }),
+      watchLaterControl(ch, vid, d.title), namedPlaylistControl(ch, vid, d.title)),
     d.description ? el("div", { class: "desc", text: d.description }) : null, source)));
   if (!bases.length) { overlay.textContent = "No node can serve this video right now."; RT.state = "unavailable"; return; }
 
@@ -141,7 +382,7 @@ async function watch(ch, vid) {
     const base = bases[i];
     try {
       if (!manifest || base !== "") {
-        const r = await fetch(mediaURL(base, ch, vid, "manifest.json"), { credentials: "omit" });
+        const r = await fetch(mediaURL(base, ch, vid, "manifest.json"), { credentials });
         if (!r.ok) throw new Error("manifest " + r.status);
         const m = await r.json();
         if (m.channel !== ch || m.video !== vid) throw new Error("manifest mismatch");
@@ -283,9 +524,9 @@ function chatPanel(ch, sid, cfg) {
       if (!/^[a-z0-9_]{3,24}$/.test(handle)) { sys("Pick a chat name of 3 to 24 lowercase letters, digits or _."); name.focus(); return null; }
     }
     note.textContent = "Checking you're not a spam bot (a few seconds of work in your browser)…";
-    const c = await (await fetch("/chat/challenge", { credentials: "omit" })).json();
+    const c = await (await fetch("/chat/challenge", { credentials })).json();
     const solution = await pow(c.challenge, c.bits);
-    const r = await fetch("/chat/register", { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" },
+    const r = await fetch("/chat/register", { method: "POST", credentials, headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ handle, guest: mode === "guest", challenge: c.challenge, solution }) });
     const j = await r.json();
     if (!r.ok) { sys(j.message || "Couldn't register."); setMode(); return null; }
@@ -300,7 +541,7 @@ function chatPanel(ch, sid, cfg) {
     try {
       let who = me() || (await register());
       if (!who) return;
-      let r = await fetch(`/chat/${encodeURIComponent(ch)}/${encodeURIComponent(sid)}/messages`, { method: "POST", credentials: "omit",
+      let r = await fetch(`/chat/${encodeURIComponent(ch)}/${encodeURIComponent(sid)}/messages`, { method: "POST", credentials,
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: who.token, text }) });
       if (r.status === 401 || r.status === 403) {
         const j = await r.json().catch(() => ({}));
@@ -363,7 +604,8 @@ const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponen
 const route = parts[0] === "w" && parts.length === 3 ? watch(parts[1], parts[2])
   : parts[0] === "l" && parts.length === 3 ? live(parts[1], parts[2])
   : parts[0] === "c" && parts.length === 2 ? channel(parts[1])
-  : parts[0] === "search" ? search() : home();
+  : parts[0] === "search" ? search() : parts[0] === "subscriptions" ? subscriptions()
+  : parts[0] === "watch-later" ? watchLater() : parts[0] === "playlists" ? playlists() : home();
 route.catch(fail);
-if (!RT.page) fetch("/api/home", { credentials: "omit" }).then((r) => r.json()).then((d) => (document.getElementById("node").textContent = d.node ? "Node " + d.node + " · " : "")).catch(() => {});
+if (!RT.page) fetch("/api/home", { credentials }).then((r) => r.json()).then((d) => (document.getElementById("node").textContent = d.node ? "Node " + d.node + " · " : "")).catch(() => {});
 })();

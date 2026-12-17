@@ -26,6 +26,8 @@ import (
 	"github.com/apv022/sol/sdk/go/sol"
 )
 
+var buildVersion = "dev"
+
 func main() {
 	media.MaybeSandbox() // must run first: the media sandbox re-executes this binary
 	log.SetFlags(0)
@@ -44,6 +46,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "version":
+		fmt.Printf("{\"version\":%q}\n", buildVersion)
 	case "serve":
 		err = serve(ctx, os.Args[2:])
 	case "demo":

@@ -10,6 +10,27 @@ Status: early but working. The publish, play and mirror slice, livestreams with 
 studio work end to end and are tested in a real browser (see [Tested](#tested)). Nothing is
 released or deployed. Parity work is staged in [TASKS.md](TASKS.md).
 
+Open RayTube from the Sol launcher to land on Watch. Follow Sol Mobile’s pin flow to open it directly from the Android home screen without a separate APK. Studio is a separate page on the private app; guest watch links still open on the opt-in public listener without Sol or an account.
+
+## Desktop installation (release preparation)
+
+RayTube desktop bundles target Linux on amd64 or arm64. Install and start Sol first.
+FFmpeg and ffprobe are required for video uploads; optional mediamtx v1.22.1 is needed
+for livestream ingestion. RayTube does not install these programs in the background.
+
+Once a stable, attested release is published, download the installer, review it if
+you wish, then run it (requires an authenticated GitHub CLI with attestation support):
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/apv022/Raytube/master/install.sh && sh install.sh
+```
+
+The installer checks the published bundle's GitHub build provenance before extracting or
+executing it. It registers RayTube with the running Sol app host and installs the
+`raytube` command in `~/.local/bin`, without sudo or changes to shell startup files.
+The manual preparation workflow is not a release: until an authorized stable release
+exists, this installer fails without replacing anything.
+
 ## Screenshots
 
 The website is [apv022.github.io/Raytube](https://apv022.github.io/Raytube/), built from

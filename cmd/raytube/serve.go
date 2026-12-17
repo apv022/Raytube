@@ -28,7 +28,7 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	defer n.Stop()
-	fmt.Printf("studio: %s/?token=%s\n", n.Studio, n.Token)
+	fmt.Printf("studio: %s/studio?token=%s\n", n.Studio, n.Token)
 	if n.Public != "" {
 		fmt.Printf("public: %s/\n", n.Public)
 	}

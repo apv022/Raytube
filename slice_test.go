@@ -346,3 +346,41 @@ func TestMoveKeepsChannelID(t *testing.T) {
 		t.Fatalf("moved video: %d", code)
 	}
 }
+
+func TestImportNodeLocalPrivateClip(t *testing.T) {
+	n := startNode(t, t.TempDir())
+	ch, err := n.CreateChannel("imports", "Imports", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nv := NewVideo{Channel: ch.ID, Title: "Imported original clip", Visibility: "private"}
+	if _, err := n.ImportFile(nv, t.TempDir()); err == nil {
+		t.Fatal("import accepted a directory")
+	}
+	if _, err := n.ImportFile(nv, filepath.Join(t.TempDir(), "missing.mp4")); err == nil {
+		t.Fatal("import accepted a missing file")
+	}
+	if len(n.Videos("")) != 0 {
+		t.Fatal("failed import created a video")
+	}
+	source := clip(t)
+	before, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := n.ImportFile(nv, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := waitReady(t, n, v.ID)
+	if ready.Title != nv.Title || ready.Visibility != "private" {
+		t.Fatalf("import lost metadata: title=%q visibility=%q", ready.Title, ready.Visibility)
+	}
+	if catalogHas(t, n, ch.ID, v.ID) {
+		t.Fatal("private import appeared in the public catalog")
+	}
+	after, err := os.ReadFile(source)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("import modified the source: %v", err)
+	}
+}

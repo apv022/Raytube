@@ -54,7 +54,17 @@ func (a *App) StudioHandler() http.Handler {
 	self.HandleFunc("GET /preview/{vid}/{file...}", a.studioPreview)
 	self.HandleFunc("GET /preview-live/{sid}/{file}", func(w http.ResponseWriter, r *http.Request) { a.live.previewHLS(w, r) })
 	ui, _ := fs.Sub(uiFS, "ui")
-	self.Handle("GET /", http.FileServerFS(ui))
+	files := http.FileServerFS(ui)
+	for _, name := range []string{"icon.svg", "studio.css", "studio.js"} {
+		self.Handle("GET /"+name, files)
+	}
+	self.HandleFunc("GET /studio", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		b, _ := uiFS.ReadFile("ui/index.html")
+		_, _ = w.Write(b)
+	})
+	self.Handle("/", a.viewerHandler(true))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")

@@ -1,0 +1,42 @@
+name: Desktop release preparation
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Proposed x.y.z version (build/attest only)"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install media tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: make test
+      - name: Build Linux packages
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          scripts/package-desktop.sh "$VERSION" amd64 dist
+          scripts/package-desktop.sh "$VERSION" arm64 dist
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/*.tar.gz'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raytube-linux-packages
+          path: dist/*.tar.gz
+          if-no-files-found: error

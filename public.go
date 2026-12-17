@@ -60,10 +60,19 @@ func (a *App) closePublic() {
 
 // PublicHandler is the public listener's handler: see the package comment for what it serves.
 func (a *App) PublicHandler() http.Handler {
+	return a.viewerHandler(false)
+}
+
+// viewerHandler serves the same published library in Sol without starting a public listener.
+func (a *App) viewerHandler(inSol bool) http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(webFS, "web")
 	page := func(w http.ResponseWriter, r *http.Request) {
 		b, _ := webFS.ReadFile("web/index.html")
+		if inSol {
+			page := strings.Replace(string(b), "<body>", "<body data-sol-watch>", 1)
+			b = []byte(strings.Replace(page, "</header>", `<a class="btn" href="/studio">Studio</a></header>`, 1))
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(b)
@@ -73,6 +82,9 @@ func (a *App) PublicHandler() http.Handler {
 	mux.HandleFunc("GET /w/{ch}/{vid}", page)
 	mux.HandleFunc("GET /l/{ch}/{sid}", page)
 	mux.HandleFunc("GET /search", page)
+	mux.HandleFunc("GET /subscriptions", page)
+	mux.HandleFunc("GET /watch-later", page)
+	mux.HandleFunc("GET /playlists", page)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFor(http.FileServerFS(static), 3600)))
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
