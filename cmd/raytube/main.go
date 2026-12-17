@@ -1,0 +1,96 @@
+// Command raytube runs a RayTube node.
+//
+// Under Sol (SOL_API and SOL_APP_TOKEN set, as `sol app install` arranges), it serves the studio
+// on SOL_APP_LISTEN, keeps its data in SOL_APP_DATA and, when the operator turns it on, opens the
+// public listener on its own loopback port. Use `sol do raytube.status` and friends from the
+// shell there.
+//
+// By hand:
+//
+//	raytube demo                  one-command demo: two nodes, a seeded video, a mirror, live
+//	raytube serve [flags]         a standalone node with a token-protected studio
+//	raytube do ACTION [--k v ...] call a studio action on a standalone node
+//	raytube check                 report FFmpeg, the sandbox and mediamtx, with licenses
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/apv022/raytube"
+	"github.com/apv022/raytube/internal/media"
+	"github.com/apv022/sol/sdk/go/sol"
+)
+
+func main() {
+	media.MaybeSandbox() // must run first: the media sandbox re-executes this binary
+	log.SetFlags(0)
+	log.SetPrefix("raytube: ")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if os.Getenv("SOL_API") != "" && len(os.Args) == 1 {
+		if err := underSol(ctx); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "serve":
+		err = serve(ctx, os.Args[2:])
+	case "demo":
+		err = demo(ctx, os.Args[2:])
+	case "do":
+		err = do(ctx, os.Args[2:])
+	case "check":
+		err = check(ctx)
+	case "-h", "--help", "help":
+		usage()
+	default:
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func usage() {
+	fmt.Fprint(os.Stderr, `usage:
+  raytube demo [--base-port 8080] [--keep DIR] [--stop-origin-after 2m] [--no-live]
+  raytube serve --data DIR [--studio 127.0.0.1:8090] [--public 127.0.0.1:8080]
+  raytube do ACTION [--key value ...] [--json '{...}'] [--studio URL] [--data DIR]
+  raytube check
+Under Sol, Sol starts raytube itself; use 'sol do raytube.<action>' there.
+`)
+}
+
+func underSol(ctx context.Context) error {
+	api, err := sol.FromEnv()
+	if err != nil {
+		return err
+	}
+	_ = os.Unsetenv("SOL_APP_TOKEN")
+	data := os.Getenv("SOL_APP_DATA")
+	if data == "" {
+		return fmt.Errorf("SOL_APP_DATA is not set")
+	}
+	app, err := raytube.New(raytube.Config{Data: data, API: api, Logf: log.Printf,
+		MediaMTX: os.Getenv("RAYTUBE_MEDIAMTX"), Socks: os.Getenv("RAYTUBE_SOCKS")})
+	if err != nil {
+		return err
+	}
+	if err := app.Start(ctx); err != nil {
+		return err
+	}
+	defer app.Stop()
+	return sol.Serve(ctx, api, app.StudioHandler())
+}

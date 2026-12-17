@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RayTube Studio</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="kit/tokens.css">
+<link rel="stylesheet" href="kit/kit.css">
+<link rel="stylesheet" href="studio.css">
+<script src="hls.light.min.js" defer></script>
+<script type="module" src="studio.js"></script>
+</head>
+<body>
+<sol-app-shell heading="RayTube Studio">
+  <nav slot="nav">
+    <div class="brand"><img src="icon.svg" alt="" width="22" height="22"> RayTube</div>
+    <a class="nav-item" href="#videos" data-id="videos"><sol-icon name="video"></sol-icon>Videos</a>
+    <a class="nav-item" href="#upload" data-id="upload"><sol-icon name="upload"></sol-icon>Upload</a>
+    <a class="nav-item" href="#live" data-id="live"><sol-icon name="bolt"></sol-icon>Live</a>
+    <a class="nav-item" href="#channels" data-id="channels"><sol-icon name="user"></sol-icon>Channels</a>
+    <a class="nav-item" href="#following" data-id="following"><sol-icon name="people"></sol-icon>Following and mirrors</a>
+    <a class="nav-item" href="#node" data-id="node"><sol-icon name="storage"></sol-icon>Node and settings</a>
+  </nav>
+  <main id="main" aria-live="polite"></main>
+</sol-app-shell>
+</body>
+</html>

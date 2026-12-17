@@ -1,0 +1,30 @@
+/* RayTube Studio: the creator's and operator's own pages, styled through the Sol kit's tokens. */
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;padding:8px 12px}
+main{max-width:980px}
+main h1{margin:4px 0 12px}
+.stack>*+*{margin-top:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grow{flex:1;min-width:0}
+.muted{color:var(--label-2)}
+.mono{font-family:var(--font-mono);font-size:var(--fs-footnote);word-break:break-all}
+.field{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.field>span{font-size:var(--fs-footnote);color:var(--label-2)}
+.field input,.field select,.field textarea{width:100%;box-sizing:border-box}
+textarea{min-height:5em;font:inherit}
+.vrow{display:grid;grid-template-columns:120px 1fr auto;gap:12px;align-items:center;padding:10px 12px}
+.vrow img,.vrow .ph{width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:var(--surface-2)}
+.vrow .t{font-weight:600}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:var(--fs-caption);background:var(--surface-2);color:var(--label-2)}
+.pill.ready,.pill.live{background:var(--green-subtle);color:var(--green)}
+.pill.failed,.pill.ended{background:var(--red-subtle);color:var(--red)}
+.pill.processing,.pill.queued,.pill.reconnecting,.pill.scheduled{background:var(--orange-subtle);color:var(--orange)}
+progress{width:100%}
+.secret{background:var(--surface-2);border-radius:var(--radius-control);padding:10px 12px}
+.preview{width:100%;max-width:640px;aspect-ratio:16/9;background:#000;border-radius:var(--radius-group)}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px}
+.kv dt{color:var(--label-2)}
+.kv dd{margin:0}
+.bars{display:flex;align-items:flex-end;gap:1px;height:48px}
+.bars i{flex:1;background:var(--tint);min-height:1px;border-radius:1px 1px 0 0}
+.card{padding:14px 16px}
+@media (max-width:640px){.vrow{grid-template-columns:84px 1fr}.vrow img,.vrow .ph{width:84px}.vrow .act{grid-column:1/-1}}

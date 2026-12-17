@@ -1,0 +1,803 @@
+{
+ "id": "raytube",
+ "name": "RayTube",
+ "version": "0.1.0",
+ "description": "Creator-owned video and livestreams from your own node: signed channels, public watching with no account, mirrors that keep playing when you're offline.",
+ "exec": "raytube",
+ "ui": "/",
+ "icon": "icon.svg",
+ "scopes": [
+  "actions",
+  "inbox"
+ ],
+ "runs_on": [
+  "any"
+ ],
+ "actions": [
+  {
+   "name": "raytube.status",
+   "description": "The node at a glance: storage used and quotas, media jobs, public listener, live ingest, egress per minute for the last hour, and FFmpeg and mediamtx checks.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "read"
+  },
+  {
+   "name": "raytube.channels",
+   "description": "Channels this node hosts, with their IDs (stable across moves), handles and catalog seq.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "read",
+   "columns": [
+    "handle",
+    "name",
+    "id",
+    "seq"
+   ]
+  },
+  {
+   "name": "raytube.channel.create",
+   "description": "Create a channel with a new key. handle is node-scoped (2 to 32 lowercase letters, digits or _). Nothing is taken from your Sol profile unless you type it.",
+   "input": {
+    "type": "object",
+    "required": [
+     "handle",
+     "name"
+    ],
+    "properties": {
+     "handle": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.channel.update",
+   "description": "Change a channel's handle, name, description, extra endpoints (mirror URLs viewers can fail over to) or opt in to index federation.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "handle": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "endpoints": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "index": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.channel.export",
+   "description": "Write a channel (its key, records and published media) to a .tar.gz at path, to move it to another node. The file holds the channel key: whoever has it controls the channel.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "path"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "path": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "always"
+  },
+  {
+   "name": "raytube.channel.import",
+   "description": "Import a channel exported from another node. It keeps its channel ID; the catalog continues from the exported version.",
+   "input": {
+    "type": "object",
+    "required": [
+     "path"
+    ],
+    "properties": {
+     "path": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "always"
+  },
+  {
+   "name": "raytube.channel.moderators",
+   "description": "Set the Sol people (by id) who may moderate this channel's live chats from their own Sol.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "people"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "always"
+  },
+  {
+   "name": "raytube.videos",
+   "description": "Videos of this node (or one channel): status, visibility, schedule, progress, size, views and egress.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "channel": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "read",
+   "columns": [
+    "title",
+    "status",
+    "visibility",
+    "id",
+    "progress"
+   ]
+  },
+  {
+   "name": "raytube.video.import",
+   "description": "Upload a local video file: it is checked, transcoded in a sandbox and published as visibility says (private by default). publish_at (RFC 3339) schedules it.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "path",
+     "title"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "path": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "visibility": {
+      "type": "string",
+      "enum": [
+       "public",
+       "unlisted",
+       "private"
+      ]
+     },
+     "publish_at": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.video.update",
+   "description": "Change a video's title, description, visibility or scheduled publication (clear_schedule publishes it now).",
+   "input": {
+    "type": "object",
+    "required": [
+     "video"
+    ],
+    "properties": {
+     "video": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "visibility": {
+      "type": "string",
+      "enum": [
+       "public",
+       "unlisted",
+       "private"
+      ]
+     },
+     "publish_at": {
+      "type": "string"
+     },
+     "clear_schedule": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.video.caption",
+   "description": "Add or replace a caption track from SRT or WebVTT text (cleaned to plain WebVTT). Empty text removes the track.",
+   "input": {
+    "type": "object",
+    "required": [
+     "video",
+     "lang"
+    ],
+    "properties": {
+     "video": {
+      "type": "string"
+     },
+     "lang": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.video.retry",
+   "description": "Queue a failed video for processing again.",
+   "input": {
+    "type": "object",
+    "required": [
+     "video"
+    ],
+    "properties": {
+     "video": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write"
+  },
+  {
+   "name": "raytube.video.delete",
+   "description": "Delete a video: its files and original are removed and, if it was public, mirrors and indexes are told it was withdrawn.",
+   "input": {
+    "type": "object",
+    "required": [
+     "video"
+    ],
+    "properties": {
+     "video": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.jobs",
+   "description": "Media jobs, newest first: queued, running (with step), done or failed.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "read",
+   "columns": [
+    "video",
+    "state",
+    "step",
+    "attempts",
+    "error"
+   ]
+  },
+  {
+   "name": "raytube.remotes",
+   "description": "Channels on other nodes this node follows, mirrors or learned from an index, with sync state and mirrored bytes.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "read",
+   "columns": [
+    "handle",
+    "channel",
+    "follow",
+    "mirror",
+    "bytes"
+   ]
+  },
+  {
+   "name": "raytube.follow",
+   "description": "Follow a channel on another node (http://node/c/<id> or <id>@http://node); with mirror, keep verified copies of its public videos (up to max_bytes) and serve them if the origin goes down.",
+   "input": {
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "properties": {
+     "ref": {
+      "type": "string"
+     },
+     "mirror": {
+      "type": "boolean"
+     },
+     "max_bytes": {
+      "type": "integer"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.unfollow",
+   "description": "Stop following a channel (keep_follow stops only mirroring) and delete its mirrored files.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "keep_follow": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.index.refresh",
+   "description": "Import the opt-in indexes of the index peers set in settings; every listed catalog is verified first.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "write"
+  },
+  {
+   "name": "raytube.streams",
+   "description": "Livestreams of this node (or one channel) with state, ingest health and chat mode.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "channel": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "read",
+   "columns": [
+    "title",
+    "state",
+    "id",
+    "visibility"
+   ]
+  },
+  {
+   "name": "raytube.stream.create",
+   "description": "Set up a livestream. Returns the OBS server and stream key, shown once. replay records it and publishes a replay when it ends.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "title"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "visibility": {
+      "type": "string",
+      "enum": [
+       "public",
+       "unlisted"
+      ]
+     },
+     "scheduled": {
+      "type": "string"
+     },
+     "replay": {
+      "type": "boolean"
+     },
+     "chat": {
+      "type": "object",
+      "properties": {
+       "mode": {
+        "type": "string",
+        "enum": [
+         "off",
+         "read_only",
+         "registered",
+         "approved",
+         "guest"
+        ]
+       },
+       "slow_seconds": {
+        "type": "integer"
+       },
+       "retention_days": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents",
+   "output_secret": true
+  },
+  {
+   "name": "raytube.stream.update",
+   "description": "Change a livestream's title, visibility, schedule, replay or chat settings while it runs.",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "visibility": {
+      "type": "string",
+      "enum": [
+       "public",
+       "unlisted"
+      ]
+     },
+     "scheduled": {
+      "type": "string"
+     },
+     "replay": {
+      "type": "boolean"
+     },
+     "chat": {
+      "type": "object",
+      "properties": {
+       "mode": {
+        "type": "string",
+        "enum": [
+         "off",
+         "read_only",
+         "registered",
+         "approved",
+         "guest"
+        ]
+       },
+       "slow_seconds": {
+        "type": "integer"
+       },
+       "retention_days": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.stream.rotate_key",
+   "description": "Issue a new stream key and disconnect whoever uses the old one. Shown once.",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents",
+   "output_secret": true
+  },
+  {
+   "name": "raytube.stream.revoke_key",
+   "description": "Remove the stream key so no one can publish, and disconnect the publisher.",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "destructive"
+  },
+  {
+   "name": "raytube.stream.stop",
+   "description": "End a livestream (and queue its replay if it records one).",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.stream.delete",
+   "description": "Delete an ended or unused livestream and its chat log.",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.chat.history",
+   "description": "A livestream's recent chat and the reports viewers made.",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "read",
+   "columns": [
+    "seq",
+    "handle",
+    "text"
+   ]
+  },
+  {
+   "name": "raytube.chat.send",
+   "description": "Write in a livestream's chat as the channel.",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream",
+     "text"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.chat.delete",
+   "description": "Delete a chat message for everyone.",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream",
+     "seq"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     },
+     "seq": {
+      "type": "integer"
+     }
+    }
+   },
+   "effect": "destructive"
+  },
+  {
+   "name": "raytube.chat.mute",
+   "description": "Mute a chat name in one livestream for minutes (0 unmutes).",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream",
+     "handle",
+     "minutes"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     },
+     "handle": {
+      "type": "string"
+     },
+     "minutes": {
+      "type": "integer"
+     }
+    }
+   },
+   "effect": "write"
+  },
+  {
+   "name": "raytube.chat.ban",
+   "description": "Ban (or with unban, allow again) a chat name in all of a channel's chats.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "handle"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "handle": {
+      "type": "string"
+     },
+     "unban": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "destructive"
+  },
+  {
+   "name": "raytube.chat.approve",
+   "description": "Approve (or remove) a chat name for a livestream in approved mode.",
+   "input": {
+    "type": "object",
+    "required": [
+     "stream",
+     "handle"
+    ],
+    "properties": {
+     "stream": {
+      "type": "string"
+     },
+     "handle": {
+      "type": "string"
+     },
+     "remove": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "write"
+  },
+  {
+   "name": "raytube.settings",
+   "description": "The operator's node settings.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "read"
+  },
+  {
+   "name": "raytube.settings.update",
+   "description": "Change node settings: node_name, public_listen (loopback address of the public listener, empty turns it off), public_url, quotas, max_upload_bytes, max_renditions, job_threads, job_timeout_minutes, index peers, serve_index, mirror_max_bytes, guest_chat, live_ingest, rtmp_listen.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "node_name": {
+      "type": "string"
+     },
+     "public_listen": {
+      "type": "string"
+     },
+     "public_url": {
+      "type": "string"
+     },
+     "channel_quota_bytes": {
+      "type": "integer"
+     },
+     "node_quota_bytes": {
+      "type": "integer"
+     },
+     "max_upload_bytes": {
+      "type": "integer"
+     },
+     "max_renditions": {
+      "type": "integer"
+     },
+     "job_threads": {
+      "type": "integer"
+     },
+     "job_timeout_minutes": {
+      "type": "integer"
+     },
+     "index_peers": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "serve_index": {
+      "type": "boolean"
+     },
+     "mirror_max_bytes": {
+      "type": "integer"
+     },
+     "guest_chat": {
+      "type": "boolean"
+     },
+     "live_ingest": {
+      "type": "boolean"
+     },
+     "rtmp_listen": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "always"
+  },
+  {
+   "name": "raytube.public.onion",
+   "description": "Publish the public listener as a Tor onion through Sol (asks you to approve in Sol's Inbox), or report its address once Tor has it, and use it as the public URL.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "write",
+   "approval": "always"
+  }
+ ]
+}
