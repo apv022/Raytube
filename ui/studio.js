@@ -101,9 +101,8 @@ function editVideo(v, redraw) {
   const cap = el("input", { type: "file", accept: ".vtt,.srt,text/vtt" });
   const thumb = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
   const preview = v.status === "ready" ? el("video", { class: "preview", controls: true, playsinline: true, preload: "metadata", poster: `preview/${v.id}/thumb.jpg` }) : null;
-  if (preview) attachHLS(preview, `preview/${v.id}/master.m3u8`);
-  const dlg = el("sol-dialog", {},
-    el("div", { class: "dlg-head", text: "Edit video" }),
+  const player = preview && attachHLS(preview, `preview/${v.id}/master.m3u8`);
+  const dlg = el("sol-dialog", { heading: "Edit video" },
     el("div", { class: "dlg-body" }, preview,
       field("Title", title), field("Description", desc), field("Visibility", vis),
       field("Publish at (leave empty to publish when ready)", at),
@@ -124,19 +123,24 @@ function editVideo(v, redraw) {
     el("div", { class: "dlg-actions" },
       el("button", { class: "danger", onclick: async () => {
         if (!confirm(`Delete "${v.title}"? Its files go, and mirrors are told to drop their copies.`)) return;
-        try { await act("video.delete", { video: v.id }); dlg.close?.(); dlg.remove(); redraw(); toast("Deleted."); } catch (e) { fail(e); }
+        try { await act("video.delete", { video: v.id }); dlg.close(); redraw(); toast("Deleted."); } catch (e) { fail(e); }
       } }, icon("trash"), "Delete"),
       el("span", { class: "grow" }),
-      el("button", { onclick: () => { dlg.close?.(); dlg.remove(); } }, "Cancel"),
+      el("button", { onclick: () => { dlg.close(); } }, "Cancel"),
       el("button", { class: "primary", onclick: async () => {
         try {
           const args = { video: v.id, title: title.value, description: desc.value, visibility: vis.value };
           if (at.value) args.publish_at = fromLocal(at.value); else if (v.publish_at) args.clear_schedule = true;
-          await act("video.update", args); dlg.close?.(); dlg.remove(); redraw(); toast("Saved.");
+          await act("video.update", args); dlg.close(); redraw(); toast("Saved.");
         } catch (e) { fail(e); }
       } }, "Save")));
   document.body.append(dlg);
-  dlg.showModal ? dlg.showModal() : dlg.setAttribute("open", "");
+  dlg.addEventListener("close", () => {
+    player?.destroy();
+    preview?.pause();
+    dlg.remove();
+  }, { once: true });
+  dlg.show();
 }
 function attachHLS(video, src) {
   if (window.Hls && Hls.isSupported()) { const h = new Hls(); h.loadSource(src); h.attachMedia(video); return h; }
@@ -150,35 +154,52 @@ function uploadPage() {
   if (need) return main.replaceChildren(el("h1", { text: "Upload" }), need);
   const file = el("input", { type: "file", accept: "video/*,audio/*,.mkv,.mov,.mp4,.webm", required: true });
   const ch = channelPicker();
-  const title = el("input", { maxlength: 200, required: true, placeholder: "Title" });
+  const title = el("input", { maxlength: 120, required: true, placeholder: "Title" });
   const desc = el("textarea", { maxlength: 5000 });
   const vis = select([["public", "Public"], ["unlisted", "Unlisted (anyone with the link)"], ["private", "Private (only here)"]], "public");
   const at = el("input", { type: "datetime-local" });
-  const bar = el("progress", { max: 1, value: 0, hidden: true });
-  const note = el("p", { class: "muted", text: "Upload originals you made or have the right to share. The node checks the file, transcodes it in a sandbox (no network, bounded CPU, disk and time), and announces it only once it plays." });
+  const bar = el("progress", { "aria-label": "Upload progress", max: 1, value: 0, hidden: true });
+  const note = el("p", { role: "status", class: "muted", text: "Upload originals you made or have the right to share. The node checks and transcodes the file before publishing. Check sandbox availability in Node and settings." });
   const go = el("button", { class: "primary large", type: "submit" }, icon("upload"), "Upload");
+  const cancel = el("button", { type: "button", hidden: true }, "Cancel upload");
   file.addEventListener("change", () => { if (!title.value && file.files[0]) title.value = file.files[0].name.replace(/\.[^.]+$/, ""); });
   const form = el("form", { class: "card stack", onsubmit: (e) => {
     e.preventDefault();
     const f = file.files[0];
-    if (!f) return;
+    if (!f || go.disabled) return;
     const q = new URLSearchParams({ channel: ch.value, title: title.value, description: desc.value, visibility: vis.value });
     if (at.value) q.set("publish_at", fromLocal(at.value));
     const x = new XMLHttpRequest();
     x.open("POST", "api/upload?" + q);
-    bar.hidden = false; go.disabled = true;
+    const busy = (active) => {
+      for (const control of [file, ch, title, desc, vis, at, go]) control.disabled = active;
+      bar.hidden = cancel.hidden = !active;
+    };
+    busy(true);
+    bar.value = 0;
+    note.textContent = "Starting upload…";
+    cancel.onclick = () => x.abort();
+    x.upload.onload = () => {
+      cancel.hidden = true;
+      note.textContent = "Sent. Waiting for the node…";
+    };
+    x.onabort = () => {
+      busy(false);
+      note.textContent = "Transfer stopped. If the file finished sending, check Videos before retrying.";
+      go.focus();
+    };
+    x.onloadend = () => { busy(false); cancel.onclick = null; };
     x.upload.onprogress = (ev) => { if (ev.lengthComputable) { bar.value = ev.loaded / ev.total; note.textContent = `Uploading ${bytes(ev.loaded)} of ${bytes(ev.total)}…`; } };
     x.onload = () => {
-      go.disabled = false;
       let j = {}; try { j = JSON.parse(x.responseText); } catch {}
       if (x.status >= 300) { note.textContent = (j.error && j.error.message) || j.message || "Upload failed."; return; }
       toast("Uploaded. Transcoding now.");
       location.hash = "#videos";
     };
-    x.onerror = () => { go.disabled = false; note.textContent = "Upload failed: the connection dropped."; };
+    x.onerror = () => { note.textContent = "Upload failed: the connection dropped."; };
     x.send(f);
   } }, field("Video file", file), field("Channel", ch), field("Title", title), field("Description", desc),
-    field("Visibility", vis), field("Publish at (optional)", at), bar, note, go);
+    field("Visibility", vis), field("Publish at (optional)", at), bar, note, cancel, go);
   main.replaceChildren(el("h1", { text: "Upload" }), form);
 }
 

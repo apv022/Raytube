@@ -78,7 +78,10 @@ move to the mirror. `--keep DIR` keeps the data, `--no-live` skips the stream, a
 
 **Creators (studio).** Make channels (handle unique per node; key and ID stable for life). Upload
 with progress, title, description, visibility (public, unlisted, private) and scheduled
-publishing. Add WebVTT or SRT captions and a custom thumbnail. Workers validate the upload, probe
+publishing. Choose **Cancel upload** while the file is sending to stop the transfer and keep
+the form for retry. The node discards incomplete bodies. Once the transfer finishes, check Videos
+before retrying. Cancellation cannot undo a queued transcode. In **Videos → Edit**, add WebVTT
+or SRT captions and a custom thumbnail. Workers validate the upload, probe
 it, and transcode it in a sandbox into an adaptive HLS ladder (1080p, 720p, 480p, 360p, 240p,
 never above the source; three rungs by default), a progressive MP4 for old browsers, and a
 thumbnail. Nothing is announced until it plays. Jobs are saved and resume after a restart. Delete
@@ -133,7 +136,7 @@ published; your public identity is the channel key plus RayTube handles.
 ## Running it
 
 **Under Sol.** RayTube is a Sol app (`app.json`, binary `raytube`). Install it like any Sol app
-and the studio opens in Sol. Every studio action is also a Sol action:
+and open Watch at the app root or Studio at `/studio`. Every studio action is also a Sol action:
 
 ```sh
 sol do raytube.status
@@ -159,11 +162,12 @@ keyframe interval to 2 s, because segments follow keyframes.
 | Tool | Needed for | License | Notes |
 |---|---|---|---|
 | FFmpeg and ffprobe | all media jobs | LGPL or GPL, depending on the build | tested with a GPL 6.1.1 build with libx264; run as a separate program, argv only, never through a shell; `RAYTUBE_FFMPEG` and `RAYTUBE_FFPROBE` override the paths |
-| mediamtx v1.22.1 | livestreams only | MIT | [release v1.22.1](https://github.com/bluenviron/mediamtx/releases/tag/v1.22.1); tested linux/amd64 binary sha256 `20da28040d05c0401265b50b3511e702b52fa0ee9d1b21687fe88073ff15caed`; `RAYTUBE_MEDIAMTX` if it isn't on PATH |
+| mediamtx v1.22.1 | livestreams only | MIT | [release v1.22.1](https://github.com/bluenviron/mediamtx/releases/tag/v1.22.1); linux/amd64 release archive SHA-256 `654fefeaefacec7af6b439ab918cddef24189111a50a6df23ee29aa0c0c31d13`, extracted binary SHA-256 `dba1aa55962ef70e9bfbed3d4c51cdb2121a289482461a098df48ee1fdc90acf`; `RAYTUBE_MEDIAMTX` if it isn't on PATH |
 | hls.js 1.7.5 (light) | playback in browsers without native HLS | Apache-2.0 | vendored in `web/`, license alongside |
 | Chromium | `make browsertest` only | BSD | `RAYTUBE_BROWSER` |
 
-Media workers run in a sandbox: on Linux a new network namespace (no network), plus CPU, memory,
+Media workers use a separate Linux network namespace when available. Check `make check` for
+`sandbox: netns` before processing untrusted media. The runner also sets CPU, memory,
 file-size and wall-time limits, with threads capped by settings. Uploads are probed before any
 transcode and must contain a real video stream.
 
@@ -189,7 +193,7 @@ measured here.
 ## Tested
 
 `make test` runs the Go tests and `make browsertest` drives real Chromium in desktop and phone
-viewports against the same two-node demo. Results from the last two full runs on this machine (4
+viewports against the same two-node demo. Earlier baseline measurements (4
 cores, everything on loopback):
 
 | Check | Result |
@@ -215,12 +219,17 @@ listener refuses uploads and actions; scheduled publishing; a job interrupted by
 finishes; upload limits leave no files behind; two-node mirroring with byte-identical copies;
 withdrawal reaching the mirror; the mirror serving with the origin down; export and import keeping
 the channel ID with a higher sequence; catalog signing with tamper and replay rejection; the
-sandbox having no network; FFmpeg time limits; caption conversion; and a handler for every
+network isolation where Linux namespaces are available; FFmpeg time limits; caption conversion; and a handler for every
 declared Sol action.
 
+A separate loopback check used Debian OBS Studio 30.2.3 under Xvfb with a generated 640×360
+colour source, software x264 and a two-second keyframe interval. MediaMTX v1.22.1 accepted the
+custom RTMP stream. FFmpeg decoded the public HLS feed and the resulting replay. Revoking the
+credential disconnected OBS and its automatic reconnect received HTTP 401. The browser suite
+uses FFmpeg for repeatable publisher drops and tests chat with two browser tabs.
+
 **Not tested:** real Tor and onion publishing through a running Sol (Tor isn't installed here);
-real phones, and Safari or iOS (the phone checks are Chromium with phone emulation); the OBS app
-itself (FFmpeg publishes RTMP the same way); many concurrent viewers or a load benchmark; nodes
+real phones, and Safari or iOS (the phone checks are Chromium with phone emulation); many concurrent viewers or a load benchmark; nodes
 on Windows or macOS; long-running nodes and large files.
 
 ## Development

@@ -7,6 +7,8 @@ here.
 
 ## M1: Publish and watch
 
+- [x] Cancel an in-flight Studio file upload (Chromium with throttled same-origin intake, partial file observed and removed, no queued video, form retained). Node-local import cancellation and stopping an accepted job are separate.
+- [x] Studio → Videos → Edit → add WebVTT to the published upload. Open the same video through the private app root at phone width, verify the parsed cue, save for later, follow the channel and verify the cue on the guest page (Chromium, standalone Sol gate).
 - [x] Sol app registration: `app.json` actions served through the SDK, each with a handler (`TestManifestHandlers`).
 - [x] Upload, probe before transcode, sandboxed bounded transcoding, title, description, visibility, captions, thumbnail (`TestPublishPlaySeekVisibility`; browser e2e studio upload).
 - [x] Signed channel catalog; unfinished transcodes are never announced or served (`TestPublishPlaySeekVisibility`).
@@ -24,7 +26,7 @@ here.
 - [x] Opt-in replay published as a video and linked from the live page (browser e2e).
 - [x] Per-stream chat readable without a contact; node-scoped chat names or operator guest mode; slow mode; history and reconnect; phone layout (browser e2e with two browsers).
 - [ ] Moderation beyond the basics. Delete, mute, ban, approve and retention exist as actions, with no polished UI or dedicated tests. Kept basic on purpose.
-- [ ] The OBS app itself (FFmpeg publishes RTMP the same way in tests).
+- [x] OBS Studio 30.2.3 on loopback with MediaMTX v1.22.1 (manual Xvfb run, live HLS and replay decoded, revoked publisher reconnect rejected with 401). `TestPublisherKeyLifecycle` checks rotation, revocation, stream end and rejection of publisher credentials for read/API access.
 - [ ] Many concurrent live viewers.
 
 ## M3: Discovery and resilience
@@ -59,9 +61,9 @@ Benchmark [publish and live](https://docs.joinpeertube.org/use/create-upload-vid
 | Order | Workflow | Present baseline and remaining proof |
 | --- | --- | --- |
 | P0 | Watch on desktop and mobile | Signed catalogs, HLS/MP4/ranges, captions and mirrors exist. Run the full browser path, including private Watch through a paired Sol launcher, pin/reopen on physical Android, captions, keyboard controls, focus, and playback/seek over both HTTPS and opt-in Tor. |
-| P0 | Create and publish | Channel, Studio upload, scheduled visibility, captions, thumbnails, transcoding and local-file import exist. Add import progress/errors and safe cancellation, metadata export/import and PeerTube migration history tests. No anonymous upload to Studio. |
+| P0 | Create and publish | Channel, Studio upload, scheduled visibility, captions, thumbnails, transcoding and local-file import exist. Add node-local import progress/errors and cancellation, metadata export/import and PeerTube migration history tests. No anonymous upload to Studio. |
 | P1 | Personal library | Accountless browser-local Following works; playlists (ordered, exportable, visibility-aware), saved/watch history and opt-in Sol-backed sync are separate tasks. Verify edits, withdrawals, device scoping and imports. |
-| P1 | Live and replay | Opt-in revocable OBS-compatible ingest, public playback, replay and chat exist. Re-run with MediaMTX and actual OBS; exercise re-key, reconnect and chat moderation under load. HTTPS fits sustained video better than promising Tor performance; keep Tor viewing separate and opt-in. |
+| P1 | Live and replay | Opt-in revocable OBS-compatible ingest, public playback, replay and chat exist. Exercise re-key, reconnect and chat moderation under load. HTTPS fits sustained video better than promising Tor performance; keep Tor viewing separate and opt-in. |
 | P1 | Federation and discovery | Stable publisher IDs, signed follows and mirrors exist. Test independent index peers, withdrawal convergence and verified mirror selection; evaluate optional ActivityPub interoperability only after native acceptance. |
 | P1 | Roles and abuse controls | Separate public viewer, authenticated Studio and scoped operator controls. Add actionable reports, scoped mute/block and moderation audit feedback; test no access to unpublished media or guest-to-owner privilege. |
 | P2 | Operators and migration | Signed host bundles, restore/recovery, quota and health reporting, migration verification, throughput/battery measurements and portability tests. Don't promise Windows/macOS hosting or full PeerTube parity until the required runtime works there. |
@@ -71,7 +73,7 @@ Parity inventory beyond the first workflows:
 - Creator: draft/visibility transitions, metadata/tags/language/license, custom artwork and captions, rights-approved URL import with size/network guards, upload retry/quota, published edits and withdrawal, live latency/replay options, and portable exports. Evaluate optional transcription separately; no mandatory model pack or torrent runtime.
 - Operator: understandable config and CPU/disk quotas, job queue and runtime preflight, abuse report triage, scoped moderator roles, server/channel block and allow rules, authenticated live publisher rotation, backup/restore and no hidden index dependency. The [PeerTube configuration guide](https://docs.joinpeertube.org/admin/configuration) separates optional external search from trusted server federation; preserve that separation.
 
-Current Chromium evidence for the Following increment: desktop playback/captions/renditions/Range/seek, phone-width mirrored playback and seek, signed catalog search/Following persistence and removal, private Watch playback, and Studio upload/public playback passed. The shortened 24-second run could not exercise mid-playback failover because the entire clip pre-buffered. The 90-second baseline (before Following) passed all five non-live checks, including verified mid-stream mirror failover in 3.91 s. Live/OBS were skipped: pinned MediaMTX was unavailable. This does not establish physical Android, OBS, Tor, or full parity.
+Historical Chromium evidence for the Following increment: desktop playback/captions/renditions/Range/seek, phone-width mirrored playback and seek, signed catalog search/Following persistence and removal, private Watch playback, and Studio upload/public playback passed. The shortened 24-second run could not exercise mid-playback failover because the entire clip pre-buffered. The 90-second baseline (before Following) passed all five non-live checks, including verified mid-stream mirror failover in 3.91 s. Live/OBS were skipped: pinned MediaMTX was unavailable. This does not establish physical Android, OBS, Tor, or full parity.
 Sol host distribution: `scripts/prepare-sol-channel.sh VERSION KEY BUILD_DIR NEW_RECORD` signs reviewed Linux amd64/arm64 packages offline without GitHub login or starting a daemon. Verified with a disposable key and Sol’s release verifier (publisher, app ID, version, kinds, sizes, SHA-256); overwrite and wrong versions refused. Two disposable Sol nodes followed and installed the real signed 0.1.0 bundle through Sol’s channel actions. The installed launcher could not bind its Unix socket on this cloud runner (`operation not permitted`); normal host startup, physical pin and update remain open. No official channel published.
 
 ## M5: Scale and interoperability
@@ -94,4 +96,4 @@ Sol host distribution: `scripts/prepare-sol-channel.sh VERSION KEY BUILD_DIR NEW
 
 - [ ] Linux packages: `scripts/package-desktop.sh x.y.z amd64 dist` (or arm64) builds the Sol bundle and stamps its binary and manifest. The manual Desktop release preparation workflow only builds, tests and attests; it does not publish. Once a stable release exists, `install.sh` checks repository/workflow provenance before local installation and confirms Sol reports the app running.
 - [ ] Prerequisites: running Sol, GitHub CLI with attestation support, FFmpeg and ffprobe. Pin/verify mediamtx separately for optional live creator ingest; do not silently install it. macOS/Windows node packaging remains blocked by the Linux-only media sandbox.
-- [ ] Android: pin RayTube using Sol Mobile. The private app root opens Watch and /studio opens creator controls. No standalone APK. Go tests verify Watch/Studio route boundaries, a published media byte range and private-media refusal; Chromium failed to start on the test host. Physical Android pin/play/seek and Tor remain open.
+- [ ] Android: pin RayTube using Sol Mobile. The private app root opens Watch and /studio opens creator controls. No standalone APK. Go tests verify Watch/Studio route boundaries, a published media byte range and private-media refusal; Chromium exercised the private app root on a standalone node. Physical Android pin/play/seek and Tor remain open.

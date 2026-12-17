@@ -98,7 +98,10 @@ func e2e(ctx context.Context, b *browser, args []string) error {
 	}); err != nil {
 		return err
 	}
-	if err := step("studio: upload through the form, it publishes and plays publicly; control room and settings show", func() error {
+	if err := step("studio: cancel a partial upload without queueing", func() error { return cancelUpload(ctx, b, d, root, r) }); err != nil {
+		return err
+	}
+	if err := step("studio: publish, add captions, play in private Watch, save, follow and play publicly", func() error {
 		return studioChecks(ctx, b, d, r, root)
 	}); err != nil {
 		return err
@@ -114,6 +117,9 @@ func e2e(ctx context.Context, b *browser, args []string) error {
 	if err := step("origin goes down mid-playback: the player moves to the verified mirror", func() error {
 		return failover(ctx, b, d, r)
 	}); err != nil {
+		return err
+	}
+	if err := step("mirror: replay the captioned Studio upload with origin offline", func() error { return mirroredUpload(ctx, b, d) }); err != nil {
 		return err
 	}
 	r.write()
@@ -436,7 +442,13 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 		return fmt.Errorf("upload never became ready: %w", err)
 	}
 	r.set("studio_upload_to_ready_s", round(time.Since(start).Seconds()))
-	href, _ := js[string](b, `[...document.querySelectorAll(".vrow")].find(r=>r.textContent.includes("Uploaded in the studio")).querySelector("a.mono").href`)
+	href, err := js[string](b, `[...document.querySelectorAll(".vrow")].find(r=>r.textContent.includes("Uploaded in the studio")).querySelector("a.mono").href`)
+	if err != nil {
+		return err
+	}
+	if err := studioCaption(ctx, b, d, root, href); err != nil {
+		return fmt.Errorf("Studio captions: %w", err)
+	}
 	if d.Stream != "" {
 		if err := b.eval(`location.hash="#live"`, nil); err != nil {
 			return err
@@ -452,6 +464,10 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 		}
 		if err := b.waitJS(ctx, `[...document.querySelectorAll(".secret .mono")].some(m=>m.textContent.includes("?key=")) && [...document.querySelectorAll("[data-stream]")].some(c=>c.textContent.includes("Made in the control room"))`, 15*time.Second); err != nil {
 			return fmt.Errorf("new stream: %w", err)
+		}
+		// Never save the disposable publisher credential in test artifacts.
+		if err := b.eval(`document.querySelectorAll(".secret").forEach(x=>x.hidden=true)`, nil); err != nil {
+			return err
 		}
 		_ = b.screenshot(filepath.Join(r.dir, "studio-live.png"))
 	}
@@ -486,6 +502,9 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 	}
 	if err := tapPlay(b); err != nil {
 		return err
+	}
+	if err := checkUploadedCue(ctx, b); err != nil {
+		return fmt.Errorf("public caption: %w", err)
 	}
 	return waitPlaying(ctx, b, 1, 30*time.Second)
 }
@@ -578,6 +597,14 @@ func liveChecks(ctx context.Context, b, phone *browser, d *standalone.Demo, r *r
 			return fmt.Errorf("own message: %w", err)
 		}
 		r.set("chat_first_post_s", round(time.Since(s).Seconds()))
+		// Check slow mode immediately, before the other viewer spends time
+		// registering a name and solving the challenge in a background tab.
+		if err := chatSay(b, "", "too fast"); err != nil {
+			return err
+		}
+		if err := b.waitJS(ctx, `[...document.querySelectorAll(".chat .msg.sys")].some(m=>/slow|wait|second/i.test(m.textContent))`, 10*time.Second); err != nil {
+			return fmt.Errorf("slow mode: %w", err)
+		}
 		if err := phone.waitJS(ctx, `[...document.querySelectorAll(".chat .msg")].some(m=>m.textContent.includes("alicehello from the desktop"))`, 15*time.Second); err != nil {
 			return fmt.Errorf("phone did not see it: %w", err)
 		}
@@ -586,13 +613,6 @@ func liveChecks(ctx context.Context, b, phone *browser, d *standalone.Demo, r *r
 		}
 		if err := b.waitJS(ctx, `[...document.querySelectorAll(".chat .msg")].some(m=>m.textContent.includes("bobhi from the phone"))`, 60*time.Second); err != nil {
 			return fmt.Errorf("desktop did not see the reply: %w", err)
-		}
-		// Slow mode: a second message from the same person within 2 s is refused.
-		if err := chatSay(b, "", "too fast"); err != nil {
-			return err
-		}
-		if err := b.waitJS(ctx, `[...document.querySelectorAll(".chat .msg.sys")].some(m=>/slow|wait|second/i.test(m.textContent))`, 10*time.Second); err != nil {
-			return fmt.Errorf("slow mode: %w", err)
 		}
 		lay, err := js[map[string]float64](phone, `(()=>{const p=document.querySelector(".player").getBoundingClientRect(), c=document.querySelector(".chat").getBoundingClientRect();
 			return {scroll:document.documentElement.scrollWidth, width:innerWidth, chatTop:c.top, playerBottom:p.bottom}})()`)
