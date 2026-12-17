@@ -41,7 +41,8 @@ here.
 
 - [x] Public-only playlist transfer: download/import bounded JSON of stable IDs only; verify against current known published catalogs, deduplicate, and do not transfer local names, titles, endpoints, unavailable or private/unlisted entries (320 px Chromium transfer regression).
 - [ ] Shareable hosted playlists and optional Sol device sync. Accountless browser-local Watch later and up to 16 named playlists already support add/dedupe, reorder, rename, persistence and explicit removal (320 px Chromium fixture). Named lists are never public routes exposing a stored list, and merely saving does not change video visibility.
-- [x] Keyboard-accessible playback speed: 0.5×–2× preference persists on this viewer origin and applies after a source reload (desktop and phone-width Chromium). Manual rendition selection remains separate; see [PeerTube watch controls](https://docs.joinpeertube.org/use/watch-video).
+- [x] Keyboard-accessible playback speed: 0.5×–2× preference persists on this viewer origin and applies after a source reload (desktop and phone-width Chromium). See [PeerTube watch controls](https://docs.joinpeertube.org/use/watch-video).
+- [x] Manual VOD rendition selection in the HLS.js client (Auto stays default; desktop and phone-width Chromium assert the actual decoded resolution). Native HLS/MP4 fallback remains device-managed.
 - [x] Searchable transcript for the first available caption track: browser-parsed text, plain-text display, keyboard-accessible cue seek and no-match state (real desktop and phone-width Chromium). Language selection for the transcript remains open.
 - [ ] Comments on videos. Decide the model first (origin-hosted, like chat).
 - [x] Accountless Following page: add/remove channel, save on this origin, and retain across reload (320 px Chromium UI fixture). Cross-device subscription sync is not implied.

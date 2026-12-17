@@ -201,6 +201,19 @@ func vodChecks(ctx context.Context, b *browser, r *report, name, url string, w, 
 	if info["range"] != 206.0 || info["rangeBytes"] != 1000.0 {
 		return fmt.Errorf("Range request got %v with %v bytes", info["range"], info["rangeBytes"])
 	}
+	if err := b.waitJS(ctx, `document.querySelector('[aria-label="Video quality"]')?.options.length>2`, 10*time.Second); err != nil {
+		return fmt.Errorf("manual quality options: %w", err)
+	}
+	height, err := js[int](b, `(()=>{const q=document.querySelector('[aria-label="Video quality"]');q.value=q.options[1].value;q.dispatchEvent(new Event("change",{bubbles:true}));return Number(q.value)})()`)
+	if err != nil || height < 1 {
+		return fmt.Errorf("select manual quality: height %d; %v", height, err)
+	}
+	if err := b.waitJS(ctx, fmt.Sprintf(`RT.video.videoHeight===%d`, height), 20*time.Second); err != nil {
+		return fmt.Errorf("video did not switch to selected %dp rendition: %w", height, err)
+	}
+	if err := b.eval(`(()=>{const q=document.querySelector('[aria-label="Video quality"]');q.value="0";q.dispatchEvent(new Event("change",{bubbles:true}))})()`, nil); err != nil {
+		return err
+	}
 	r.set(name+"_media", info)
 	if err := b.waitJS(ctx, `(()=>{const t=RT.video.textTracks[0]; if(!t) return false; if(t.mode!=="showing") t.mode="showing"; return !!(t.cues&&t.cues.length>0)})()`, 15*time.Second); err != nil {
 		return fmt.Errorf("captions: %w", err)

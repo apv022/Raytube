@@ -471,6 +471,19 @@ async function watch(ch, vid) {
   const video = el("video", { controls: true, playsinline: true, preload: "metadata", crossorigin: "anonymous" });
   const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
   const transcript = captionTranscript(video);
+  let preferredHeight = 0;
+  const quality = el("select", {"aria-label": "Video quality", disabled: true, onchange: () => {
+    const requested = Number(quality.value);
+    if (!hls || !Number.isInteger(requested) || (requested && !hls.levels.some((level) => level.height === requested))) return;
+    preferredHeight = requested;
+    chooseQuality();
+  }}, el("option", {value: 0, text: "Auto"}));
+  function chooseQuality() {
+    if (!hls) return;
+    const level = preferredHeight ? hls.levels.findIndex((entry) => entry.height === preferredHeight) : -1;
+    quality.value = level < 0 ? "0" : String(preferredHeight);
+    hls.currentLevel = level;
+  }
   const speedKey = "raytube:playback-speed:v1";
   let rate = 1;
   try {
@@ -494,7 +507,7 @@ async function watch(ch, vid) {
       el("a", { class: "ch", href: "/c/" + d.channel, text: `${d.profile ? d.profile.name + " @" + d.profile.handle : d.channel}` }),
       el("span", { class: "muted", text: " · " + when(d.published) + (d.unlisted ? " · Unlisted" : "") }),
       watchLaterControl(ch, vid, d.title), namedPlaylistControl(ch, vid, d.title),
-      el("label", {}, "Playback speed ", speed), transcript.view),
+      el("label", {}, "Playback speed ", speed), " ", el("label", {}, "Video quality ", quality), transcript.view),
     d.description ? el("div", { class: "desc", text: d.description }) : null, source)));
   if (!bases.length) { overlay.textContent = "No node can serve this video right now."; RT.state = "unavailable"; return; }
 
@@ -506,6 +519,8 @@ async function watch(ch, vid) {
     resumeAt = video.currentTime || resumeAt;
     resume = resume || (i >= 0 && (!video.paused || RT.state === "buffering"));
     if (hls) { hls.destroy(); hls = null; }
+    quality.disabled = true;
+    quality.replaceChildren(el("option", {value: 0, text: "Auto"}));
     if (++i >= bases.length) { overlay.textContent = "This video can't be played right now."; RT.state = "unavailable"; RT.error = why || ""; return; }
     if (i > 0) { RT.failovers++; overlay.textContent = "Switching source…"; }
     const base = bases[i];
@@ -527,6 +542,18 @@ async function watch(ch, vid) {
     if (manifest.thumbnail) video.poster = mediaURL(base, ch, vid, manifest.thumbnail);
     const onFatal = (why) => next(why);
     hls = attach(video, mediaURL(base, ch, vid, manifest.master), false, onFatal);
+    if (hls) {
+      const current = hls;
+      current.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (hls !== current) return;
+        const heights = [...new Set(current.levels.map((level) => level.height)
+          .filter((height) => Number.isInteger(height) && height > 0 && height <= 8640))].sort((a, b) => a - b);
+        quality.replaceChildren(el("option", {value: 0, text: "Auto"}),
+          ...heights.map((height) => el("option", {value: height, text: height + "p"})));
+        quality.disabled = heights.length < 2;
+        if (!quality.disabled && preferredHeight) chooseQuality();
+      });
+    }
     if (hls === undefined) { // no MSE and no native HLS: the progressive MP4
       hls = null;
       video.src = mediaURL(base, ch, vid, manifest.mp4);
