@@ -5,3 +5,7 @@
 - [ ] **M3: Discovery and resilience.** Stable channel IDs, follows, signed revisions/withdrawals, opt-in federation and replaceable indexes, mirrored verification and failover when the origin stops, explicit public/private visibility, accessible subtitles and adaptive bitrate playback.
 - [ ] **M4: Creator and viewer parity.** Playlists, import/export, scheduling, subscriptions, captions, moderation/reporting, documented comments model, bandwidth/storage caps, optional mirrors and caching. Cover self-host migration and deletion/withdrawal semantics.
 - [ ] **M5: Scale and interoperability.** Adaptive/live playback and replay resilience, operator safeguards, optional ActivityPub compatibility evaluation, load/throughput benchmark and node/operator docs. Do not claim PeerTube parity until proved per feature.
+
+## Deferred ideas (not current build scope)
+
+- [ ] **Voluntary Raynix tips.** Revisit only after Raynix payments are ready and APV explicitly prioritizes it. Allow creators to opt in to direct tips, with a separate optional “Support this server” button. Viewers confirm in their own wallets; RayTube does not custody funds, take an automatic cut, or link payments to watch history. Keep watching account- and wallet-free; no pay-to-rank or token-gated chat. Planning only: do not implement this in the current Duet run.
