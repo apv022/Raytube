@@ -152,13 +152,16 @@ func SetupDemo(ctx context.Context, o DemoOptions) (*Demo, error) {
 		return fail(err)
 	}
 	v, err := d.Origin.App.Upload(raytube.NewVideo{Channel: ch.ID, Title: "Test pattern with a tone",
-		Description: "A generated clip: colour bars, a moving timer and a 440 Hz tone, with English captions.", Visibility: raytube.Public}, f)
+		Description: "A generated clip: colour bars, a moving timer and a 440 Hz tone, with English and Spanish captions.", Visibility: raytube.Public}, f)
 	f.Close()
 	if err != nil {
 		return fail(err)
 	}
 	d.Video = v.ID
 	if _, err := d.Origin.App.SetCaption(v.ID, "en", "English", []byte(DemoCaptions(o.Seconds))); err != nil {
+		return fail(err)
+	}
+	if _, err := d.Origin.App.SetCaption(v.ID, "es", "Español", []byte("1\n00:00:01,000 --> 00:00:04,000\nPrueba de subtítulos.\n")); err != nil {
 		return fail(err)
 	}
 	say("Transcoding")

@@ -411,10 +411,12 @@ function attach(video, src, live, onFatal) {
 // TextTrack provides parsed, already-authorized cues; never mount cue markup as HTML.
 function captionTranscript(video) {
   const search = el("input", {type: "search", maxlength: 120, "aria-label": "Search transcript"});
+  const language = el("select", {"aria-label": "Transcript language"});
+  const languageLabel = el("label", {hidden: true}, "Transcript language ", language);
   const result = el("ol", {class: "playlist-items"}), status = el("p", {role: "status"});
   const view = el("details", {}, el("summary", {text: "Caption transcript"}),
-    el("label", {}, "Search transcript ", search), status, result);
-  let element = null, hiddenByUs = null, failed = false;
+    languageLabel, el("label", {}, "Search transcript ", search), status, result);
+  let element = null, hiddenByUs = null, tracks = [], preferred = "";
   function release() {
     if (hiddenByUs?.mode === "hidden") hiddenByUs.mode = "disabled";
     hiddenByUs = null;
@@ -423,7 +425,7 @@ function captionTranscript(video) {
     if (!view.open) return;
     result.replaceChildren();
     if (!element) { status.textContent = "No caption transcript is available."; return; }
-    if (failed) { status.textContent = "Could not load captions."; return; }
+    if (element.readyState === 3) { status.textContent = "Could not load captions."; return; }
     const cues = element.track.cues;
     if (!cues) { status.textContent = "Loading captions…"; return; }
     const query = search.value.trim().toLowerCase();
@@ -448,13 +450,26 @@ function captionTranscript(video) {
   }
   view.addEventListener("toggle", () => view.open ? activate() : (release(), result.replaceChildren()));
   search.addEventListener("input", draw);
-  return {view, set(track) {
+  function choose() {
     release();
-    element = track;
-    failed = false;
-    track?.addEventListener("load", () => { if (element === track) draw(); });
-    track?.addEventListener("error", () => { if (element === track) { failed = true; draw(); } });
+    element = tracks.find(t => t.srclang === language.value) || null;
     if (view.open) activate();
+  }
+  language.addEventListener("change", () => {
+    preferred = language.value;
+    choose();
+  });
+  return {view, set(nextTracks) {
+    tracks = [...nextTracks];
+    language.replaceChildren(...tracks.map(t => el("option", {value: t.srclang, text: t.label || t.srclang})));
+    languageLabel.hidden = tracks.length < 2;
+    if (tracks.some(t => t.srclang === preferred)) language.value = preferred;
+    for (const track of tracks) {
+      for (const event of ["load", "error"]) {
+        track.addEventListener(event, () => { if (element === track) draw(); });
+      }
+    }
+    choose();
   }};
 }
 
@@ -538,7 +553,7 @@ async function watch(ch, vid) {
     for (const t of [...video.querySelectorAll("track")]) t.remove();
     (manifest.captions || []).forEach((c, k) => video.append(el("track", { kind: "captions", srclang: c.lang, label: c.label || c.lang,
       src: mediaURL(base, ch, vid, c.path), default: k === 0 })));
-    transcript.set(video.querySelector("track"));
+    transcript.set(video.querySelectorAll("track"));
     if (manifest.thumbnail) video.poster = mediaURL(base, ch, vid, manifest.thumbnail);
     const onFatal = (why) => next(why);
     hls = attach(video, mediaURL(base, ch, vid, manifest.master), false, onFatal);

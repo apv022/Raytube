@@ -229,6 +229,18 @@ func vodChecks(ctx context.Context, b *browser, r *report, name, url string, w, 
 	if err := b.eval(`(()=>{const s=document.querySelector('[aria-label="Search transcript"]');s.value="unlikely-no-caption-zyx";s.dispatchEvent(new Event("input"));if(document.querySelector('details[open] ol button'))throw Error("search did not filter");s.value="";s.dispatchEvent(new Event("input"));document.querySelector('details[open] ol button').click()})()`, nil); err != nil {
 		return fmt.Errorf("transcript search or seek: %w", err)
 	}
+	if err := b.eval(`(()=>{const l=document.querySelector('[aria-label="Transcript language"]');l.value="es";l.dispatchEvent(new Event("change"))})()`, nil); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `document.querySelector('details[open] ol')?.textContent.includes("Prueba de subtítulos.") && [...RT.video.textTracks].some(t=>t.language==="en" && t.mode==="showing")`, 15*time.Second); err != nil {
+		return fmt.Errorf("Spanish transcript with English playback captions unchanged: %w", err)
+	}
+	if err := b.eval(`(()=>{const l=document.querySelector('[aria-label="Transcript language"]');l.value="en";l.dispatchEvent(new Event("change"))})()`, nil); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `document.querySelector('details[open] ol button') && !document.querySelector('details[open] ol').textContent.includes("Prueba de subtítulos.") && [...RT.video.textTracks].some(t=>t.language==="es" && t.mode==="disabled")`, 5*time.Second); err != nil {
+		return fmt.Errorf("switching off Spanish transcript: %w", err)
+	}
 	dur, _ := js[float64](b, `RT.video.duration`)
 	target := dur * 0.75
 	s := time.Now()
@@ -654,6 +666,15 @@ func chatSay(b *browser, name, text string) error {
 }
 
 func failover(ctx context.Context, b *browser, d *standalone.Demo, r *report) error {
+	// Earlier scenarios can warm Chromium's HTTP cache. Keep the media
+	// buffer intact, but require this scenario to fetch from the network.
+	if err := b.call(b.session, "Network.setCacheDisabled", map[string]bool{"cacheDisabled": true}, nil); err != nil {
+		return err
+	}
+	defer func() {
+		_ = b.call(b.session, "Network.setCacheDisabled", map[string]bool{"cacheDisabled": false}, nil)
+	}()
+	r.set("failover_http_cache_disabled", true)
 	if err := b.viewport(1280, 800, false); err != nil {
 		return err
 	}
@@ -675,6 +696,10 @@ func failover(ctx context.Context, b *browser, d *standalone.Demo, r *report) er
 	if err != nil {
 		return err
 	}
+	r.set("failover_buffer", pos)
+	if err := b.eval(`(()=>{const v=RT.video,start=performance.now(),events=[];window.failoverEvents=events;for(const type of ["seeking","seeked","waiting","stalled","play","playing","pause"])v.addEventListener(type,()=>{if(events.length<24)events.push({type,ms:Math.round(performance.now()-start),time:v.currentTime,ready:v.readyState,source:RT.source})})})()`, nil); err != nil {
+		return err
+	}
 	target := pos["end"] + 3
 	if target > pos["dur"]-4 {
 		return fmt.Errorf("the whole %.0f s clip is already buffered; use a longer --clip-seconds", pos["dur"])
@@ -686,6 +711,28 @@ func failover(ctx context.Context, b *browser, d *standalone.Demo, r *report) er
 	if err := b.waitJS(ctx, fmt.Sprintf(`RT.failovers>=1 && RT.source===%q && RT.state==="playing" && RT.video.currentTime>%g`, d.Mirror.Public, target), 60*time.Second); err != nil {
 		st, _ := js[map[string]any](b, `({failovers:RT.failovers, source:RT.source, state:RT.state, error:RT.error, t:RT.video.currentTime})`)
 		return fmt.Errorf("%w (player: %v)", err, st)
+	}
+	events, _ := js[[]map[string]any](b, `window.failoverEvents`)
+	r.set("failover_events", events)
+	// Separate the wall-clock recovery from the interruption the viewer
+	// sees. A transient seek wait can be followed by more cached playback.
+	var waiting, mirrored float64 = -1, -1
+	for _, e := range events {
+		ms, ok := e["ms"].(float64)
+		if !ok {
+			continue
+		}
+		if e["type"] == "waiting" && e["source"] == d.Origin.Public {
+			waiting = ms
+		}
+		if e["type"] == "playing" && e["source"] == d.Mirror.Public && waiting >= 0 {
+			mirrored = ms
+			break
+		}
+	}
+	if mirrored >= waiting && waiting >= 0 {
+		r.set("failover_seek_to_origin_wait_s", round(waiting/1000))
+		r.set("failover_origin_wait_to_mirror_playing_s", round((mirrored-waiting)/1000))
 	}
 	r.set("failover_s", round(time.Since(s).Seconds()))
 	return b.screenshot(filepath.Join(r.dir, "desktop-failover.png"))
