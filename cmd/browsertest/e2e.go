@@ -261,7 +261,20 @@ func vodChecks(ctx context.Context, b *browser, r *report, name, url string, w, 
 		}
 	}
 	time.Sleep(time.Second) // let a caption cue show for the screenshot
-	return b.screenshot(filepath.Join(r.dir, name+"-watch.png"))
+	if err := b.screenshot(filepath.Join(r.dir, name+"-watch.png")); err != nil {
+		return err
+	}
+	link, err := js[string](b, `(()=>{const f=document.querySelector('[aria-label="Watch link"]'),d=f.closest("details"),at=d.querySelector('[aria-label="Start at current time"]');d.open=true;at.checked=true;at.dispatchEvent(new Event("change"));const u=new URL(f.value);if(u.origin!==location.origin || u.pathname!==location.pathname || Number(u.searchParams.get("t"))!==Math.floor(RT.video.currentTime))throw Error("unexpected share URL");return f.value})()`)
+	if err != nil {
+		return fmt.Errorf("generate hosted watch link at current time: %w", err)
+	}
+	if err := b.navigate(link); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `RT.video?.paused && Number.isFinite(RT.video.duration) && !RT.video.seeking && Math.abs(RT.video.currentTime-Number(new URLSearchParams(location.search).get("t")))<0.3`, 20*time.Second); err != nil {
+		return fmt.Errorf("open shared timestamp without autoplay: %w", err)
+	}
+	return nil
 }
 
 // tapPlay taps the middle of the video, as a person would, and falls back to play() if the
@@ -315,6 +328,9 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 	}
 	if err := b.waitJS(ctx, watchReady, 20*time.Second); err != nil {
 		return fmt.Errorf("private Watch player: %w", err)
+	}
+	if err := b.eval(`if(document.querySelector('[aria-label="Watch link"]'))throw Error("private Sol origin exposed through sharing")`, nil); err != nil {
+		return err
 	}
 	if err := tapPlay(b); err != nil {
 		return err

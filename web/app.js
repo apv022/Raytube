@@ -473,6 +473,36 @@ function captionTranscript(video) {
   }};
 }
 
+function watchShare(ch, vid, video) {
+  if (inSol) return null; // Never suggest copying the private Sol Watch origin.
+  const url = new URL("/w/" + encodeURIComponent(ch) + "/" + encodeURIComponent(vid), location.origin);
+  const field = el("input", {type: "url", readonly: true, "aria-label": "Watch link"});
+  const atTime = el("input", {type: "checkbox", "aria-label": "Start at current time"});
+  const status = el("p", {role: "status"});
+  const button = el("button", {type: "button", text: "Copy link", onclick: async () => {
+    update();
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = "Link copied.";
+    } catch (_) {
+      field.focus();
+      field.select();
+      status.textContent = "Copy the selected link.";
+    }
+  }});
+  function update() {
+    url.search = "";
+    const t = Math.floor(video.currentTime);
+    if (atTime.checked && Number.isSafeInteger(t) && t > 0) url.searchParams.set("t", String(t));
+    field.value = url.href;
+  }
+  const view = el("details", {}, el("summary", {text: "Share video"}),
+    el("label", {}, "Start at current time ", atTime), el("label", {}, "Watch link ", field), button, status);
+  view.addEventListener("toggle", update);
+  atTime.addEventListener("change", update);
+  return view;
+}
+
 async function watch(ch, vid) {
   RT.page = "watch";
   const d = await api(`/api/video/${encodeURIComponent(ch)}/${encodeURIComponent(vid)}`);
@@ -521,12 +551,14 @@ async function watch(ch, vid) {
     el("div", { class: "meta" }, el("h1", { text: d.title }),
       el("a", { class: "ch", href: "/c/" + d.channel, text: `${d.profile ? d.profile.name + " @" + d.profile.handle : d.channel}` }),
       el("span", { class: "muted", text: " · " + when(d.published) + (d.unlisted ? " · Unlisted" : "") }),
-      watchLaterControl(ch, vid, d.title), namedPlaylistControl(ch, vid, d.title),
+      watchLaterControl(ch, vid, d.title), namedPlaylistControl(ch, vid, d.title), watchShare(ch, vid, video),
       el("label", {}, "Playback speed ", speed), " ", el("label", {}, "Video quality ", quality), transcript.view),
     d.description ? el("div", { class: "desc", text: d.description }) : null, source)));
   if (!bases.length) { overlay.textContent = "No node can serve this video right now."; RT.state = "unavailable"; return; }
 
-  let i = -1, hls = null, resumeAt = 0, stallTimer = 0, manifest = d.here ? d.manifest : null;
+  const requestedTime = new URLSearchParams(location.search).get("t") || "";
+  const initialTime = /^[0-9]{1,9}$/.test(requestedTime) ? Number(requestedTime) : 0;
+  let i = -1, hls = null, resumeAt = initialTime, stallTimer = 0, manifest = d.here ? d.manifest : null;
   let resume = false;
   const next = async (why) => {
     clearTimeout(stallTimer);
@@ -575,7 +607,8 @@ async function watch(ch, vid) {
       video.onerror = () => onFatal("mp4 error");
     }
     if (resumeAt || resume) video.addEventListener("loadedmetadata", () => {
-      if (resumeAt) video.currentTime = resumeAt;
+      if (resumeAt && Number.isFinite(video.duration) && resumeAt < video.duration) video.currentTime = resumeAt;
+      else resumeAt = 0;
       if (resume) video.play().catch(() => {});
     }, { once: true });
     overlay.textContent = "";

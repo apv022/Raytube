@@ -35,7 +35,7 @@ here.
 - [x] Same channel ID after export and import on another node (`TestMoveKeepsChannelID`).
 - [x] Public, unlisted and private kept apart in catalog, media, API and search (`TestPublishPlaySeekVisibility`).
 - [x] Jobs survive restarts; scheduled publishing; quota refusals leave no files (`TestJobsSurviveRestart`, `TestScheduledPublish`, `TestQuota`).
-- [ ] Opt-in index peers: the code exists, but there is no two-node test yet.
+- [x] Opt-in index peers: a creator, directory and independent viewer exercise signed catalog discovery without mirroring media (`TestIndexDiscoversVerifiedOptInChannel`).
 
 ## M4: Creator and viewer parity (next)
 
@@ -44,6 +44,7 @@ here.
 - [x] Keyboard-accessible playback speed: 0.5×–2× preference persists on this viewer origin and applies after a source reload (desktop and phone-width Chromium). See [PeerTube watch controls](https://docs.joinpeertube.org/use/watch-video).
 - [x] Manual VOD rendition selection in the HLS.js client (Auto stays default; desktop and phone-width Chromium assert the actual decoded resolution). Native HLS/MP4 fallback remains device-managed.
 - [x] Searchable transcript for each available caption language: browser-parsed text, plain-text display, keyboard-accessible cue seek and no-match state (real desktop and phone-width Chromium). Transcript language selection leaves playback captions unchanged.
+- [x] Hosted Watch links with optional playback timestamp, without exposing the private Sol Watch origin or starting playback automatically (desktop and phone-width Chromium).
 - [ ] Comments on videos. Decide the model first (origin-hosted, like chat).
 - [x] Accountless Following page: add/remove channel, save on this origin, and retain across reload (320 px Chromium UI fixture). Cross-device subscription sync is not implied.
 - [x] Import a video file already on the node (`TestImportNodeLocalPrivateClip`: real FFmpeg, invalid paths rejected, source retained, private clip not listed publicly).
