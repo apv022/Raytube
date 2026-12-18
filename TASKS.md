@@ -103,3 +103,7 @@ Sol host distribution: `scripts/prepare-sol-channel.sh VERSION KEY BUILD_DIR NEW
 - [ ] Linux packages: `scripts/package-desktop.sh x.y.z amd64 dist` (or arm64) builds the Sol bundle and stamps its binary and manifest. The manual Desktop release preparation workflow only builds, tests and attests; it does not publish. Once a stable release exists, `install.sh` checks repository/workflow provenance before local installation and confirms Sol reports the app running.
 - [ ] Prerequisites: running Sol, GitHub CLI with attestation support, FFmpeg and ffprobe. Pin/verify mediamtx separately for optional live creator ingest; do not silently install it. macOS/Windows node packaging remains blocked by the Linux-only media sandbox.
 - [ ] Android: pin RayTube using Sol Mobile. The private app root opens Watch and /studio opens creator controls. No standalone APK. Go tests verify Watch/Studio route boundaries, a published media byte range and private-media refusal; Chromium exercised the private app root on a standalone node. Physical Android pin/play/seek and Tor remain open.
+
+### Linux draft attachment
+
+After reviewing and testing the two CI archives, use **Attach verified Linux packages to a draft** with the successful preparation run ID, empty draft ID and both reviewed archive SHA-256 digests. The draft must target the full build commit SHA. The job checks both signed subjects against the original workflow and commit before uploading. It does not publish or overwrite assets.

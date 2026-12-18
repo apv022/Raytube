@@ -1,0 +1,71 @@
+name: Attach verified Linux packages to a draft
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful desktop-release.yml run ID
+        required: true
+        type: string
+      draft_id:
+        description: Empty draft release ID targeting that exact commit
+        required: true
+        type: string
+      amd64:
+        description: Reviewed amd64 archive SHA-256
+        required: true
+        type: string
+      arm64:
+        description: Reviewed arm64 archive SHA-256
+        required: true
+        type: string
+permissions:
+  actions: read
+  attestations: read
+  contents: write
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/master' && github.repository == 'apv022/Raytube'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+      DRAFT_ID: ${{ inputs.draft_id }}
+      AMD64: ${{ inputs.amd64 }}
+      ARM64: ${{ inputs.arm64 }}
+    steps:
+      - name: Check source, attestations and reviewed digests before uploading
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$DRAFT_ID" =~ ^[0-9]+$ ]]
+          [[ "$AMD64" =~ ^[0-9a-f]{64}$ && "$ARM64" =~ ^[0-9a-f]{64}$ ]]
+          repo="$GITHUB_REPOSITORY"
+          workflow=.github/workflows/desktop-release.yml
+          sha=$(gh api "repos/$repo/actions/runs/$RUN_ID" | jq -er --arg path "$workflow" '
+            select(.path == $path and .event == "workflow_dispatch" and
+              .head_branch == "master" and .conclusion == "success") | .head_sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          draft() {
+            gh api "repos/$repo/releases/$DRAFT_ID" | jq -er --arg sha "$sha" '
+              select(.draft and (.prerelease | not) and .target_commitish == $sha and
+                (.assets | length) == 0) | .tag_name'
+          }
+          tag=$(draft)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir dist
+          cd dist
+          gh run download "$RUN_ID" -R "$repo" -n raytube-linux-packages
+          test "$(ls -A)" = "$(printf 'raytube-linux-amd64.tar.gz\nraytube-linux-arm64.tar.gz')"
+          printf '%s  raytube-linux-amd64.tar.gz\n%s  raytube-linux-arm64.tar.gz\n' "$AMD64" "$ARM64" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gh api "repos/$repo/attestations/sha256:$AMD64" --jq '.attestations[].bundle' > raytube-linux.sigstore.json
+          for file in raytube-linux-*.tar.gz; do
+            gh attestation verify "$file" --repo "$repo" --source-digest "$sha" \
+              --deny-self-hosted-runners --bundle raytube-linux.sigstore.json \
+              --cert-identity "https://github.com/$repo/$workflow@refs/heads/master"
+            test "$(tar -tzf "$file" | sort)" = "$(printf 'app.json\nicon.svg\nraytube')"
+            tar -xOf "$file" app.json | jq -e --arg version "${tag#v}" \
+              '.id == "raytube" and .version == $version and .exec == "raytube"'
+          done
+          test "$(draft)" = "$tag"
+          gh release upload "$tag" -R "$repo" raytube-linux-*.tar.gz SHA256SUMS raytube-linux.sigstore.json
