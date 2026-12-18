@@ -7,8 +7,7 @@ no account, no Sol install and no contact request. It aims to compete with
 binary, embedded vanilla HTML/CSS/JS, FFmpeg for media and mediamtx for live ingest.
 
 Status: early but working. The publish, play and mirror slice, livestreams with chat, and the
-studio work end to end and are tested in a real browser (see [Tested](#tested)). Nothing is
-released or deployed. Parity work is staged in [TASKS.md](TASKS.md).
+studio work end to end and are tested in a real browser (see [Tested](#tested)). [Linux v0.1.0](https://github.com/apv022/Raytube/releases/tag/v0.1.0) is available. Parity work is staged in [TASKS.md](TASKS.md).
 
 Open RayTube from the Sol launcher to land on Watch. Follow Sol Mobile’s pin flow to open it directly from the Android home screen without a separate APK. Studio is a separate page on the private app; guest watch links still open on the opt-in public listener without Sol or an account.
 
@@ -79,14 +78,14 @@ over its Unix socket. It never sends that credential to the launcher.
 Run `RAYTUBE_TEST_SOL=1 go test -count=1 -v ./cmd/browsertest -run TestPairedStudio`
 with Sol and Chromium available to repeat the two-node test in disposable profiles.
 
-## Desktop installation (release preparation)
+## Desktop installation
 
 RayTube desktop bundles target Linux on amd64 or arm64. Install and start Sol first.
 FFmpeg and ffprobe are required for video uploads; optional mediamtx v1.22.1 is needed
 for livestream ingestion. RayTube does not install these programs in the background.
 
-Once a stable, attested release is published, download the installer, review it if
-you wish, then run it (requires an authenticated GitHub CLI with attestation support):
+For a new profile, download and review the installer. Use an authenticated GitHub CLI with
+`gh attestation verify --bundle` and `--source-digest` support (tested with v2.108.0).
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/apv022/Raytube/master/install.sh && sh install.sh
@@ -95,8 +94,9 @@ curl -fsSLO https://raw.githubusercontent.com/apv022/Raytube/master/install.sh &
 The installer checks the published bundle's GitHub build provenance before extracting or
 executing it. It registers RayTube with the running Sol app host and installs the
 `raytube` command in `~/.local/bin`, without sudo or changes to shell startup files.
-The manual preparation workflow is not a release: until an authorized stable release
-exists, this installer fails without replacing anything.
+The installer verifies the published Sigstore bundle against the official workflow and the
+commit behind the release tag. For an existing managed library, use the service install
+commands above to preserve the library path and device selection.
 
 Named viewer playlists stay in this browser by default. **Export public videos** makes a JSON file of
 only stable public video references already verified by this viewer's catalogs; it is not a backup of

@@ -100,7 +100,7 @@ Sol host distribution: `scripts/prepare-sol-channel.sh VERSION KEY BUILD_DIR NEW
 
 ## Release readiness
 
-- [ ] Linux packages: `scripts/package-desktop.sh x.y.z amd64 dist` (or arm64) builds the Sol bundle and stamps its binary and manifest. The manual Desktop release preparation workflow only builds, tests and attests; it does not publish. Once a stable release exists, `install.sh` checks repository/workflow provenance before local installation and confirms Sol reports the app running.
+- [x] Linux packages: `scripts/package-desktop.sh x.y.z amd64 dist` (or arm64) builds the Sol bundle and stamps its binary and manifest. The manual Desktop release preparation workflow only builds, tests and attests; it does not publish. Published [v0.1.0](https://github.com/apv022/Raytube/releases/tag/v0.1.0) from de255d9. Both public archives passed checksum, provenance and independent binary rebuild checks. The current `install.sh` verifies the release bundle and tagged source, then checks the running Sol app. A fresh amd64 installation and paired browser launch passed. Arm64 verification used QEMU for the version command only.
 - [ ] Prerequisites: running Sol, GitHub CLI with attestation support, FFmpeg and ffprobe. Pin/verify mediamtx separately for optional live creator ingest; do not silently install it. macOS/Windows node packaging remains blocked by the Linux-only media sandbox.
 - [ ] Android: pin RayTube using Sol Mobile. The private app root opens Watch and /studio opens creator controls. No standalone APK. Go tests verify Watch/Studio route boundaries, a published media byte range and private-media refusal; Chromium exercised the private app root on a standalone node. Physical Android pin/play/seek and Tor remain open.
 

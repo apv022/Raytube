@@ -33,7 +33,15 @@ printf '%s\n' "$tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-
 asset="$tmp/raytube-$os-$arch.tar.gz"
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
   --output "$asset" "https://github.com/$repo/releases/download/$tag/${asset##*/}"
-gh attestation verify "$asset" --repo "$repo" --deny-self-hosted-runners \
+# Verify the signed bundle against GitHub's trust roots and this exact tag.
+# Direct attestation storage may be unreachable even when releases are available.
+commit=$(gh api "repos/$repo/commits/$tag" --jq .sha)
+printf '%s\n' "$commit" | grep -Eq '^[0-9a-f]{40}$' || fail 'cannot resolve the release commit'
+bundle="$tmp/raytube-linux.sigstore.json"
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+  --output "$bundle" "https://github.com/$repo/releases/download/$tag/${bundle##*/}"
+gh attestation verify "$asset" --bundle "$bundle" --source-digest "$commit" \
+  --repo "$repo" --deny-self-hosted-runners \
   --cert-identity "https://github.com/$repo/.github/workflows/desktop-release.yml@refs/heads/master" \
   >/dev/null || fail 'release attestation did not match the official RayTube build'
 [ "$(tar -tzf "$asset" | sort)" = "$(printf 'app.json\nicon.svg\nraytube\n')" ] || fail 'unexpected files in signed archive'

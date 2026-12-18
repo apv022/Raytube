@@ -11,9 +11,12 @@ cat > "$t/bin/gh" <<'MOCK'
 #!/bin/sh
 case "$1 $2" in
   'auth status') exit 0;;
+  'api repos/apv022/Raytube/commits/v0.1.0') printf '%s\n' 1234567890123456789012345678901234567890;;
   'release view') printf 'v0.1.0\n';;
   'attestation verify')
     [ "${3:-}" = --help ] && exit 0
+    test "$4" = --bundle && test -s "$5" || exit 1
+    test "$6" = --source-digest && test "$7" = 1234567890123456789012345678901234567890 || exit 1
     case "$*" in *'--cert-identity https://github.com/apv022/Raytube/.github/workflows/desktop-release.yml@refs/heads/master'*) ;; *) exit 1;; esac
     [ "${MOCK_ATTEST:-}" = pass ];;
   *) exit 1;;
