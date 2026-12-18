@@ -71,6 +71,7 @@ func (a *App) viewerHandler(inSol bool) http.Handler {
 		b, _ := webFS.ReadFile("web/index.html")
 		if inSol {
 			page := strings.Replace(string(b), "<body>", "<body data-sol-watch>", 1)
+			page = strings.Replace(page, `class="brand" href="/"`, `class="brand" href="/watch"`, 1)
 			b = []byte(strings.Replace(page, "</header>", `<a class="btn" href="/studio">Studio</a></header>`, 1))
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -78,6 +79,9 @@ func (a *App) viewerHandler(inSol bool) http.Handler {
 		_, _ = w.Write(b)
 	}
 	mux.HandleFunc("GET /{$}", page)
+	if inSol {
+		mux.HandleFunc("GET /watch", page)
+	}
 	mux.HandleFunc("GET /c/{ch}", page)
 	mux.HandleFunc("GET /w/{ch}/{vid}", page)
 	mux.HandleFunc("GET /l/{ch}/{sid}", page)

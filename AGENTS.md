@@ -19,6 +19,7 @@ Treat live ingest, playback, and chat as distinct trust surfaces. Opt-in OBS-com
 - `internal/media`: FFmpeg probing and transcoding inside the sandbox.
 - `internal/standalone`: nodes without Sol, and the two-node demo used by `raytube demo` and the browser test.
 - `cmd/raytube`: the binary (`serve`, `demo`, `do`, `check`; under Sol it serves the app). `cmd/browsertest`: the Chromium end-to-end test.
+- `cmd/raytube/service.go` manages the Sol-supervised host and paired launcher. `paired.go` accepts only an explicitly allowed owner device. Keep browser routes outside Sol’s reserved `/_sol/` namespace. Run `RAYTUBE_TEST_SOL=1 go test -count=1 ./cmd/browsertest -run TestPairedStudio` when changing this flow.
 - `web/`: the public viewer pages. `ui/`: the studio, built on the Sol kit served at `/kit/`.
 
 ## Working rules

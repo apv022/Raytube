@@ -23,12 +23,17 @@ func serve(ctx context.Context, args []string) error {
 	if *data == "" {
 		return errors.New("--data is required")
 	}
+	lock, err := lockData(*data)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	n, err := standalone.StartNode(ctx, raytube.Config{Data: *data, Logf: log.Printf, MediaMTX: *mtx, Socks: *socks}, *studio, *public)
 	if err != nil {
 		return err
 	}
 	defer n.Stop()
-	fmt.Printf("studio: %s/studio?token=%s\n", n.Studio, n.Token)
+	fmt.Printf("Studio: %s/studio (private token in the data directory, studio.token)\n", n.Studio)
 	if n.Public != "" {
 		fmt.Printf("public: %s/\n", n.Public)
 	}

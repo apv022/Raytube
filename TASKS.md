@@ -5,6 +5,12 @@ A ticked item is shown working by the test named beside it. "Browser e2e" is `ma
 `manifest_test.go` and `internal/`. Don't claim PeerTube parity for a feature until it is ticked
 here.
 
+## Managed Studio
+
+- [x] On Linux, adopt a stopped standalone library under Sol supervision, reject a concurrent writer, start, check status and restart. `TestPairedStudio` uses two disposable Sol profiles and a real Chromium click on the Studio tile. A separate PTY hangup check kept the host responsive after SIGHUP.
+- [x] Deny unapproved devices, strip forwarded credentials, keep the guest listener separate and verify a channel write on the host after restarting Sol. See `TestPairingBoundary`, `TestStudioActionsStayPrivate` and `TestPairedStudio`.
+- [ ] Confirm actual SSH logout on the intended host under its login policy. No Homelab, physical phone, boot persistence or Solnet hostname test on this runner.
+
 ## M1: Publish and watch
 
 - [x] Cancel an in-flight Studio file upload (Chromium with throttled same-origin intake, partial file observed and removed, no queued video, form retained). Node-local import cancellation and stopping an accepted job are separate.
@@ -74,7 +80,7 @@ Parity inventory beyond the first workflows:
 - Operator: understandable config and CPU/disk quotas, job queue and runtime preflight, abuse report triage, scoped moderator roles, server/channel block and allow rules, authenticated live publisher rotation, backup/restore and no hidden index dependency. The [PeerTube configuration guide](https://docs.joinpeertube.org/admin/configuration) separates optional external search from trusted server federation; preserve that separation.
 
 Historical Chromium evidence for the Following increment: desktop playback/captions/renditions/Range/seek, phone-width mirrored playback and seek, signed catalog search/Following persistence and removal, private Watch playback, and Studio upload/public playback passed. The shortened 24-second run could not exercise mid-playback failover because the entire clip pre-buffered. The 90-second baseline (before Following) passed all five non-live checks, including verified mid-stream mirror failover in 3.91 s. Live/OBS were skipped: pinned MediaMTX was unavailable. This does not establish physical Android, OBS, Tor, or full parity.
-Sol host distribution: `scripts/prepare-sol-channel.sh VERSION KEY BUILD_DIR NEW_RECORD` signs reviewed Linux amd64/arm64 packages offline without GitHub login or starting a daemon. Verified with a disposable key and Sol’s release verifier (publisher, app ID, version, kinds, sizes, SHA-256); overwrite and wrong versions refused. Two disposable Sol nodes followed and installed the real signed 0.1.0 bundle through Sol’s channel actions. The installed launcher could not bind its Unix socket on this cloud runner (`operation not permitted`); normal host startup, physical pin and update remain open. No official channel published.
+Sol host distribution: `scripts/prepare-sol-channel.sh VERSION KEY BUILD_DIR NEW_RECORD` signs reviewed Linux amd64/arm64 packages offline without GitHub login or starting a daemon. Verified with a disposable key and Sol’s release verifier (publisher, app ID, version, kinds, sizes, SHA-256); overwrite and wrong versions refused. Two disposable Sol nodes followed and installed the real signed 0.1.0 bundle through Sol’s channel actions. The installed launcher could not bind its Unix socket on this cloud runner (`operation not permitted`); that signed-channel launch, physical pin and update remain open. A separate local Sol bundle install now passes the managed Studio test. No official channel published.
 
 ## M5: Scale and interoperability
 

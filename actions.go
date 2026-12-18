@@ -646,3 +646,8 @@ func atoiDefault(s string, d int) int {
 	}
 	return n
 }
+
+// IconSVG is the launcher artwork packaged by service install.
+//
+//go:embed icon.svg
+var IconSVG []byte

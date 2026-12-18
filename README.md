@@ -12,6 +12,73 @@ released or deployed. Parity work is staged in [TASKS.md](TASKS.md).
 
 Open RayTube from the Sol launcher to land on Watch. Follow Sol Mobile’s pin flow to open it directly from the Android home screen without a separate APK. Studio is a separate page on the private app; guest watch links still open on the opt-in public listener without Sol or an account.
 
+## Managed Studio on a paired Linux computer
+
+Use this path for an existing standalone library. It runs under Sol’s background app
+supervisor. The normal RayTube app still opens Watch. The **RayTube Studio** tile on
+the selected paired computer goes straight to the private editor.
+
+Use two Linux machines already paired as devices of the same Sol identity. Tested with
+Sol v0.3.10. Build this checkout with `make build` on each machine and use `./raytube`
+below. Run as the Sol owner, with `sol` on PATH. Set `SOL_DIR` for a nondefault Sol
+profile. Keep FFmpeg and ffprobe on the host daemon’s PATH.
+
+1. On the host, stop the foreground `raytube serve` process first. Back up the existing
+   data directory and use the same directory that contains `state.json`. This build
+   locks the directory against a second writer. Older builds do not take the lock.
+   Keep data outside Sol’s replaceable app bundles.
+2. Run `sol do sol.devices.list --json` to find paired device names. Use an exact
+   device ID if names collide. For a host named StudioHost and a paired device named
+   Laptop, run these commands on **StudioHost**, substituting your data path.
+
+   ```sh
+   ./raytube service install --data "$HOME/raytube-data" --allow Laptop
+   ./raytube service status
+   ```
+
+3. On **Laptop**, run `./raytube service install --host StudioHost`. Open Sol Home and
+   click **RayTube Studio**. No Studio password, IP address, hostname entry or port
+   share is needed. If the host is offline or the device is no longer allowed, the
+   tile reports that Studio is unavailable.
+
+Use `./raytube service start` to bring Sol and its installed apps back up.
+`./raytube service restart` restarts RayTube alone via Sol’s local admin API.
+`./raytube service status` checks the host process and a read-only channel call.
+Append `--launcher` to those three commands on Laptop to manage the launcher.
+Launcher status checks the local process. Open the tile to check end-to-end access.
+
+Install replaces that Sol app’s bundle, leaves the library in place and starts the app.
+Run the same install commands after rebuilding. A generic bundle replacement does not
+carry the managed data path or device selection. To disable the paired shortcut on
+the host, repeat the host install with the same data directory and omit `--allow`.
+Sol settings for the original library, including any previously enabled public listener,
+remain in effect. These commands create no service directory entry or public share.
+Do not forward the old Studio port or publish a token URL.
+
+Sol starts detached from the terminal. Sites that kill all user processes at logout
+need to keep Sol running through their existing persistent service manager. This
+installer does not change machine login policy or enable boot startup.
+
+### Private launch contract
+
+The host app ID is `raytube`. Its private routes include Watch at `/` and Studio at
+`/studio`. The optional `raytube-studio` launcher uses the Sol SDK’s `dial` scope to
+reach only the configured host device, app and `/studio-stream-v1` path. Sol supplies
+the authenticated session. The host requires a same-owner non-agent caller matching
+the configured device ID. Only allow a trusted device and trusted software on it.
+Sol identifies the calling device, not which dial-capable app on it made the request.
+Each stream carries one HTTP request. Cookies, authorization and inner caller headers
+are stripped. Studio uses the owner-only `/api/studio-action/` route because Sol
+reserves `/_sol/` for its bridge. The guest listener has neither route.
+
+Sol owns naming, browser authentication and device routing. There is no dependency
+on a specific Solnet hostname format. No raw TCP Studio listener is needed in managed
+mode. The app-specific restart uses Sol’s admin token only inside the local CLI
+over its Unix socket. It never sends that credential to the launcher.
+
+Run `RAYTUBE_TEST_SOL=1 go test -count=1 -v ./cmd/browsertest -run TestPairedStudio`
+with Sol and Chromium available to repeat the two-node test in disposable profiles.
+
 ## Desktop installation (release preparation)
 
 RayTube desktop bundles target Linux on amd64 or arm64. Install and start Sol first.
@@ -148,7 +215,7 @@ it in its Inbox; run it again afterwards and RayTube stores the `.onion` address
 address.
 
 **On its own.** `raytube serve --data DIR [--studio 127.0.0.1:8090] [--public 127.0.0.1:8080]`
-prints a studio link with a token (kept in `DIR/studio.token`, mode 0600; the link sets a cookie).
+prints the loopback address only. Standalone authentication still uses `DIR/studio.token` (0600).
 The CLI calls the same actions: `raytube do raytube.videos --data DIR`. `raytube check` reports
 the external tools. Point Tor, or an HTTPS proxy you run, at the public port to share it, and set
 the public address in Node and settings so catalogs and follow links carry it. For `.onion` peers

@@ -48,6 +48,8 @@ func main() {
 	switch os.Args[1] {
 	case "version":
 		fmt.Printf("{\"version\":%q}\n", buildVersion)
+	case "service":
+		err = service(ctx, os.Args[2:])
 	case "serve":
 		err = serve(ctx, os.Args[2:])
 	case "demo":
@@ -72,6 +74,9 @@ func usage() {
   raytube demo [--base-port 8080] [--keep DIR] [--stop-origin-after 2m] [--no-live]
   raytube serve --data DIR [--studio 127.0.0.1:8090] [--public 127.0.0.1:8080]
   raytube do ACTION [--key value ...] [--json '{...}'] [--studio URL] [--data DIR]
+  raytube service install --data DIR [--allow PAIRED_DEVICE]
+  raytube service install --host PAIRED_HOST
+  raytube service start|status|restart [--launcher]
   raytube check
 Under Sol, Sol starts raytube itself; use 'sol do raytube.<action>' there.
 `)
@@ -87,6 +92,31 @@ func underSol(ctx context.Context) error {
 	if data == "" {
 		return fmt.Errorf("SOL_APP_DATA is not set")
 	}
+	cfg, err := readServiceConfig()
+	if err != nil {
+		return err
+	}
+	if cfg.Host != "" {
+		me, err := api.WhoAmI(ctx)
+		if err != nil {
+			return err
+		}
+		if me.App.ID != launcherID {
+			return fmt.Errorf("wrong Sol app for Studio launcher")
+		}
+		return sol.Serve(ctx, api, pairedLauncher(api, me.Person.ID, cfg.Host))
+	}
+	if cfg.Data != "" {
+		data = cfg.Data
+		if _, err := os.Stat(data + "/state.json"); err != nil {
+			return fmt.Errorf("managed data unavailable: %w", err)
+		}
+	}
+	lock, err := lockData(data)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	app, err := raytube.New(raytube.Config{Data: data, API: api, Logf: log.Printf,
 		MediaMTX: os.Getenv("RAYTUBE_MEDIAMTX"), Socks: os.Getenv("RAYTUBE_SOCKS")})
 	if err != nil {
@@ -96,5 +126,5 @@ func underSol(ctx context.Context) error {
 		return err
 	}
 	defer app.Stop()
-	return sol.Serve(ctx, api, app.StudioHandler())
+	return sol.Serve(ctx, api, pairedHost(app.StudioHandler(), cfg.Allow))
 }

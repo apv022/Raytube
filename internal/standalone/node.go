@@ -135,7 +135,7 @@ func Gate(token string, h http.Handler) http.Handler {
 		}
 		if !authed {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			http.Error(w, "RayTube studio: open the studio link that `raytube serve` printed (it carries the token).", http.StatusUnauthorized)
+			http.Error(w, "RayTube studio: sign in through Sol or authenticate with the private studio.token from the data directory.", http.StatusUnauthorized)
 			return
 		}
 		r.Header.Set("Sol-Self", "1")

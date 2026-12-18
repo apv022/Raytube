@@ -23,7 +23,7 @@ const icon = (name) => el("sol-icon", { name });
 
 // act calls one of RayTube's declared Sol actions.
 async function act(name, args = {}) {
-  const r = await fetch("_sol/actions/raytube." + name, {
+  const r = await fetch("api/studio-action/raytube." + name, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args), credentials: "same-origin",
   });
   const j = await r.json().catch(() => ({}));

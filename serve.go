@@ -47,6 +47,13 @@ func (a *App) StudioHandler() http.Handler {
 		b, _ := webFS.ReadFile("web/hls.light.min.js")
 		_, _ = w.Write(b)
 	})
+	// Sol reserves /_sol/ on browser origins. Reuse the manifest validator
+	// behind the owner gate, without exposing the daemon callback namespace.
+	self.HandleFunc("POST /api/studio-action/{name}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		r.URL.Path = "/_sol/actions/" + r.PathValue("name")
+		act.ServeHTTP(w, r)
+	})
 	self.HandleFunc("POST /api/upload", a.studioUpload)
 	self.HandleFunc("POST /api/thumb/{vid}", a.studioThumb)
 	self.HandleFunc("POST /api/caption/{vid}", a.studioCaption)
