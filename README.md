@@ -11,6 +11,12 @@ studio work end to end and are tested in a real browser (see [Tested](#tested)).
 
 Open RayTube from the Sol launcher to land on Watch. Follow Sol Mobile’s pin flow to open it directly from the Android home screen without a separate APK. Studio is a separate page on the private app; guest watch links still open on the opt-in public listener without Sol or an account.
 
+## Update the standalone CLI
+
+On versions with this command, run `raytube update --check` to check the latest stable build without replacing anything, then `raytube update` to replace only the personal executable in `~/.local/bin`. Requires Linux and a recent authenticated GitHub CLI with attestation support. The release bundle must match the official RayTube workflow and release commit.
+
+The previous executable stays beside it as `raytube.previous`. Restart running CLI sessions deliberately. This leaves Sol app data, other devices and running services alone. For the Sol-managed bundle use the original verified bundle installer or `sol do sol.apps.update --id raytube` if listed by `sol do sol.apps.updates`. Source and package installs should use their original build or package manager. Older versions need the verified distribution path for the first upgrade.
+
 ## Managed Studio on a paired Linux computer
 
 Use this path for an existing standalone library. It runs under Sol’s background app

@@ -1,5 +1,11 @@
 # RayTube tasks
 
+## Local CLI update
+
+- [x] Add `raytube update [--check]` for the personal installer binary using the shared Sol CLI updater. Reject peer targeting. A disposable Linux build verified the official workflow, commit and Sigstore bundle for 0.1.0 and replaced only its CLI.
+- [ ] Confirm the first released version containing the new command before directing users of older builds to it.
+
+
 A ticked item is shown working by the test named beside it. "Browser e2e" is `make browsertest`
 (real Chromium, desktop and phone viewports, two nodes); Go tests are in `slice_test.go`,
 `manifest_test.go` and `internal/`. Don't claim PeerTube parity for a feature until it is ticked

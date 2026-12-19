@@ -16,6 +16,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/apv022/sol/sdk/go/cliupdate"
 	"log"
 	"os"
 	"os/signal"
@@ -46,6 +47,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "update":
+		err = cliupdate.Run(ctx, "raytube", buildVersion, os.Args[2:], os.Stdout)
 	case "version":
 		fmt.Printf("{\"version\":%q}\n", buildVersion)
 	case "service":
@@ -71,6 +74,7 @@ func main() {
 
 func usage() {
 	fmt.Fprint(os.Stderr, `usage:
+  raytube update [--check]    standalone CLI only
   raytube demo [--base-port 8080] [--keep DIR] [--stop-origin-after 2m] [--no-live]
   raytube serve --data DIR [--studio 127.0.0.1:8090] [--public 127.0.0.1:8080]
   raytube do ACTION [--key value ...] [--json '{...}'] [--studio URL] [--data DIR]
