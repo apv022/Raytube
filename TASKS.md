@@ -16,20 +16,29 @@ here.
 - [ ] Make Sol the only Studio sign-in. Retire standalone RayTube mode
   after a data-preserving migration. Inventory the standalone server,
   Studio token and configuration, CLI callers, scripts, demos, tests
-  and install docs first. Rehearse backup, adoption and restore with
+  and install docs first. Replace standalone Studio commands and operator
+  token access with clear instructions for opening Studio through Sol.
+  Rehearse backup, adoption and restore with
   a disposable library, preserving channel identity, keys, videos,
-  drafts and editor selection. Verify the owner can reopen Studio through
-  Sol without a second login or RayTube account. Deny edits from viewers,
-  revoked devices and old token links. Keep public Watch and stream access
-  separate from editor authentication and verify guest playback still works.
+  projects, drafts, settings and editor selection. Verify the owner
+  can reopen Studio through Sol without a second login or RayTube account.
+  Deny edits from viewers, revoked devices and old token links.
+  Keep public Watch and stream access
+  separate from editor authentication. Verify anonymous VOD and live playback
+  without Sol. Keep authorized ingest working with revocable stream keys
+  that grant no Studio access.
 
 - [ ] Enforce the editor device in RayTube settings before opting into Sol’s
-  generic paired UI. Sol currently excludes the legacy Studio packages.
+  generic paired UI. Sol verifies identity. RayTube decides what owners,
+  editors and viewers can do. Keep the single remote editor restriction
+  until an explicit migration preserves that selection in RayTube settings.
+  Deny unpaired callers. Sol currently excludes the legacy Studio packages.
   `pairedHost` checks the dedicated stream but hands ordinary requests to
   Studio directly. Use `sol.CallerOf` on every private editor route and
   operation, including uploads, events and actions. Require a verified owner,
   reject agents, and allow only the configured editor device for remote
   access. Preserve local owner access and support revocation in RayTube.
+  Keep the main tile on Watch and the authorized Studio tile on `/studio`.
   Declare `paired_ui` and the intended private landing route only after
   those checks pass. Sol handles reachability and passes caller identity.
   Test two paired devices against the same host. The selected device opens
