@@ -13,6 +13,31 @@ here.
 
 ## Managed Studio
 
+- [ ] Make Sol the only Studio sign-in. Retire standalone RayTube mode
+  after a data-preserving migration. Inventory the standalone server,
+  Studio token and configuration, CLI callers, scripts, demos, tests
+  and install docs first. Rehearse backup, adoption and restore with
+  a disposable library, preserving channel identity, keys, videos,
+  drafts and editor selection. Verify the owner can reopen Studio through
+  Sol without a second login or RayTube account. Deny edits from viewers,
+  revoked devices and old token links. Keep public Watch and stream access
+  separate from editor authentication and verify guest playback still works.
+
+- [ ] Enforce the editor device in RayTube settings before opting into Sol’s
+  generic paired UI. Sol currently excludes the legacy Studio packages.
+  `pairedHost` checks the dedicated stream but hands ordinary requests to
+  Studio directly. Use `sol.CallerOf` on every private editor route and
+  operation, including uploads, events and actions. Require a verified owner,
+  reject agents, and allow only the configured editor device for remote
+  access. Preserve local owner access and support revocation in RayTube.
+  Declare `paired_ui` and the intended private landing route only after
+  those checks pass. Sol handles reachability and passes caller identity.
+  Test two paired devices against the same host. The selected device opens
+  `/studio` and edits, the other gets denied even on direct API requests,
+  and revoking the first blocks its next request. Guest Watch must stay
+  read-only. Verify the managed library path and editor selection survive
+  a restart before coordinating removal of Sol’s legacy exclusion.
+
 - [x] On Linux, adopt a stopped standalone library under Sol supervision, reject a concurrent writer, start, check status and restart. `TestPairedStudio` uses two disposable Sol profiles and a real Chromium click on the Studio tile. A separate PTY hangup check kept the host responsive after SIGHUP.
 - [x] Deny unapproved devices, strip forwarded credentials, keep the guest listener separate and verify a channel write on the host after restarting Sol. See `TestPairingBoundary`, `TestStudioActionsStayPrivate` and `TestPairedStudio`.
 - [ ] Confirm actual SSH logout on the intended host under its login policy. No Homelab, physical phone, boot persistence or Solnet hostname test on this runner.
