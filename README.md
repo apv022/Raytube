@@ -315,3 +315,8 @@ make build         # ./raytube
 ```
 
 See [AGENTS.md](AGENTS.md) for the rules this repo follows and a map of the code.
+
+## License
+
+RayTube is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0). hls.js in `web/` keeps its [Apache-2.0 license](web/hls.js-LICENSE).
