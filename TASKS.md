@@ -117,10 +117,16 @@ Sol host distribution: `scripts/prepare-sol-channel.sh VERSION KEY BUILD_DIR NEW
 
 ## Release readiness
 
-- [x] Linux packages: `scripts/package-desktop.sh x.y.z amd64 dist` (or arm64) builds the Sol bundle and stamps its binary and manifest. The manual Desktop release preparation workflow only builds, tests and attests; it does not publish. Published [v0.1.0](https://github.com/apv022/Raytube/releases/tag/v0.1.0) from de255d9. Both public archives passed checksum, provenance and independent binary rebuild checks. The current `install.sh` verifies the release bundle and tagged source, then checks the running Sol app. A fresh amd64 installation and paired browser launch passed. Arm64 verification used QEMU for the version command only.
+- [x] Linux packages: `scripts/package-desktop.sh x.y.z amd64 dist` (or arm64) builds the Sol bundle and stamps its binary and manifest. Published [v0.1.0](https://github.com/apv022/Raytube/releases/tag/v0.1.0) from de255d9. Both public archives passed checksum, provenance and independent binary rebuild checks. The current `install.sh` verifies the release bundle and tagged source, then checks the running Sol app. A fresh amd64 installation and paired browser launch passed. Arm64 verification used QEMU for the version command only.
 - [ ] Prerequisites: running Sol, GitHub CLI with attestation support, FFmpeg and ffprobe. Pin/verify mediamtx separately for optional live creator ingest; do not silently install it. macOS/Windows node packaging remains blocked by the Linux-only media sandbox.
 - [ ] Android: pin RayTube using Sol Mobile. The private app root opens Watch and /studio opens creator controls. No standalone APK. Go tests verify Watch/Studio route boundaries, a published media byte range and private-media refusal; Chromium exercised the private app root on a standalone node. Physical Android pin/play/seek and Tor remain open.
 
-### Linux draft attachment
+### Publishing a Linux release
 
-After reviewing and testing the two CI archives, use **Attach verified Linux packages to a draft** with the successful preparation run ID, empty draft ID and both reviewed archive SHA-256 digests. The draft must target the full build commit SHA. The job checks both signed subjects against the original workflow and commit before uploading. It does not publish or overwrite assets.
+1. Set `version` in `app.json`, write `docs/releases/vX.Y.Z.md`, run `make test`, and push to master.
+2. A person opens Actions > **Release RayTube** > **Run workflow** on GitHub. Agents never start it, by any route.
+
+The job tests, builds and attests both archives with read-only access. A second job checks them (contents, version, attestation
+against this workflow and commit, SHA256SUMS), puts them on a draft and publishes it. Any failed check stops before anything is
+public. `scripts/test-publish.sh` runs those checks against a stand-in `gh`. Nobody reads the files by hand before they are
+public; APV chose that on 2026-12-25. A push never publishes.

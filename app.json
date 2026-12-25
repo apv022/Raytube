@@ -1,7 +1,7 @@
 {
  "id": "raytube",
  "name": "RayTube",
- "version": "0.1.0",
+ "version": "0.2.0",
  "description": "Creator-owned video and livestreams from your own node: signed channels, public watching with no account, mirrors that keep playing when you're offline.",
  "exec": "raytube",
  "ui": "/",

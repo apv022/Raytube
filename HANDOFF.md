@@ -6,8 +6,8 @@ TASKS.md the open work, docs/PARITY.md what PeerTube and YouTube do and how RayT
 ## State on 2026-12-25
 
 One large pass finished the creator, viewer and node workflows and rebuilt every page on
-[ui-kit](https://github.com/apv022/ui-kit) (pinned in go.mod). It ships as v0.2.0, through
-the two manual workflows. The website in `site/` was not touched, so its screenshots show the old pages.
+[ui-kit](https://github.com/apv022/ui-kit) (pinned in go.mod). It ships as v0.2.0. A person
+starts the release on GitHub (TASKS.md, Publishing a Linux release); agents prepare it and never start it. The website in `site/` was not touched, so its screenshots show the old pages.
 
 - **Data from v0.1 opens as is.** New fields in `state.json` are optional. An older binary refuses catalogs that carry
   new fields, so update nodes that follow you.
@@ -20,6 +20,7 @@ the two manual workflows. The website in `site/` was not touched, so its screens
 
 ```sh
 make test                       # Go tests, about a minute
+scripts/test-install.sh && scripts/test-publish.sh   # installer and release checks, no network
 make browsertest                # 12 journeys in real Chromium, about 5 minutes
 RAYTUBE_TEST_SOL=1 go test -count=1 -v ./cmd/browsertest -run TestPairedStudio   # two disposable Sol nodes
 go run ./cmd/browsertest shots -root /tmp/show -out /tmp/shots -only 'watch|home'   # pictures of the pages
