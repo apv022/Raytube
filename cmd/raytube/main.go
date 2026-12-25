@@ -59,6 +59,10 @@ func main() {
 		err = demo(ctx, os.Args[2:])
 	case "do":
 		err = do(ctx, os.Args[2:])
+	case "backup":
+		err = backup(os.Args[2:])
+	case "restore":
+		err = restore(os.Args[2:])
 	case "check":
 		err = check(ctx)
 	case "-h", "--help", "help":
@@ -78,6 +82,8 @@ func usage() {
   raytube demo [--base-port 8080] [--keep DIR] [--stop-origin-after 2m] [--no-live]
   raytube serve --data DIR [--studio 127.0.0.1:8090] [--public 127.0.0.1:8080]
   raytube do ACTION [--key value ...] [--json '{...}'] [--studio URL] [--data DIR]
+  raytube backup --data DIR --out FILE [--no-passphrase]    with RayTube stopped
+  raytube restore --data NEW_DIR FILE
   raytube service install --data DIR [--allow PAIRED_DEVICE]
   raytube service install --host PAIRED_HOST
   raytube service start|status|restart [--launcher]
@@ -100,7 +106,7 @@ func underSol(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Host != "" {
+	if cfg.Host != "" || cfg.Gate {
 		me, err := api.WhoAmI(ctx)
 		if err != nil {
 			return err
@@ -108,7 +114,7 @@ func underSol(ctx context.Context) error {
 		if me.App.ID != launcherID {
 			return fmt.Errorf("wrong Sol app for Studio launcher")
 		}
-		return sol.Serve(ctx, api, pairedLauncher(api, me.Person.ID, cfg.Host))
+		return sol.Serve(ctx, api, studioGate(cfg.Data, pairedLauncher(api, me.Person.ID, cfg.Host)))
 	}
 	if cfg.Data != "" {
 		data = cfg.Data
@@ -122,7 +128,7 @@ func underSol(ctx context.Context) error {
 	}
 	defer lock.Close()
 	app, err := raytube.New(raytube.Config{Data: data, API: api, Logf: log.Printf,
-		MediaMTX: os.Getenv("RAYTUBE_MEDIAMTX"), Socks: os.Getenv("RAYTUBE_SOCKS")})
+		MediaMTX: os.Getenv("RAYTUBE_MEDIAMTX"), Socks: os.Getenv("RAYTUBE_SOCKS"), Editor: cfg.Allow, EditorSeed: cfg.Stamp, DeviceNames: cfg.Names})
 	if err != nil {
 		return err
 	}
@@ -130,5 +136,10 @@ func underSol(ctx context.Context) error {
 		return err
 	}
 	defer app.Stop()
+	if cfg.Data != "" {
+		if err := serveGateSocket(ctx, data, cfg.Allow != "", app.StudioHandler()); err != nil {
+			return err
+		}
+	}
 	return sol.Serve(ctx, api, pairedHost(app.StudioHandler(), cfg.Allow))
 }

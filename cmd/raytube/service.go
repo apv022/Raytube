@@ -23,9 +23,23 @@ import (
 const launcherID = "raytube-studio"
 
 type serviceConfig struct {
-	Data  string `json:"data,omitempty"`
-	Allow string `json:"allow,omitempty"`
-	Host  string `json:"host,omitempty"`
+	Data  string            `json:"data,omitempty"`
+	Allow string            `json:"allow,omitempty"`
+	Stamp string            `json:"stamp,omitempty"` // when --allow was given
+	Names map[string]string `json:"names,omitempty"` // the owner's devices when installed; RayTube has no right to list them
+	Host  string            `json:"host,omitempty"`
+	Gate  bool              `json:"gate,omitempty"` // this raytube-studio app lets the owner's devices reach the library at Data
+}
+
+// studioApp says whether the config is for the raytube-studio app and not RayTube itself.
+func (c serviceConfig) studioApp() bool { return c.Host != "" || c.Gate }
+
+func installedConfig(dir, id string) (cfg serviceConfig) {
+	raw, err := os.ReadFile(filepath.Join(dir, "apps", id, "studio-config.json"))
+	if err != nil || json.Unmarshal(raw, &cfg) != nil {
+		return serviceConfig{}
+	}
+	return cfg
 }
 
 func service(ctx context.Context, args []string) error {
@@ -115,15 +129,34 @@ func service(ctx context.Context, args []string) error {
 			if err := preflightLibrary(dir, cfg.Data); err != nil {
 				return err
 			}
+			if devices, err := listDevices(ctx); err == nil {
+				cfg.Names = map[string]string{}
+				for _, d := range devices {
+					cfg.Names[d.ID] = d.Name
+				}
+			}
 			if *allow != "" {
 				cfg.Allow, err = pairedDevice(ctx, *allow)
 				if err != nil {
 					return err
 				}
+				cfg.Stamp = time.Now().UTC().Format(time.RFC3339)
 			}
+		}
+		// One raytube-studio app can be both: the way in to this library and the way out to another.
+		studio := installedConfig(dir, launcherID)
+		if *host != "" {
+			studio.Host = cfg.Host
+			cfg = studio
 		}
 		if err := installService(ctx, cfg); err != nil {
 			return err
+		}
+		if *host == "" && (cfg.Allow != "" || studio.Gate) {
+			studio.Gate, studio.Data, studio.Allow = true, cfg.Data, cfg.Allow
+			if err := installService(ctx, studio); err != nil {
+				return err
+			}
 		}
 	case "start":
 		if err := serviceStatus(ctx, id); err == nil {
@@ -150,14 +183,23 @@ func service(ctx context.Context, args []string) error {
 	return fmt.Errorf("%s is not ready; check sol apps and sol logs", id)
 }
 
-func pairedDevice(ctx context.Context, name string) (string, error) {
+type ownDevice struct {
+	ID, Name string
+	This     bool
+}
+
+func listDevices(ctx context.Context) (devices []ownDevice, err error) {
 	out, err := exec.CommandContext(ctx, "sol", "do", "sol.devices.list", "--json").Output()
-	var devices []struct {
-		ID, Name string
-		This     bool
-	}
 	if err != nil || json.Unmarshal(out, &devices) != nil {
-		return "", errors.New("cannot list paired Sol devices")
+		return nil, errors.New("cannot list paired Sol devices")
+	}
+	return devices, nil
+}
+
+func pairedDevice(ctx context.Context, name string) (string, error) {
+	devices, err := listDevices(ctx)
+	if err != nil {
+		return "", err
 	}
 	id := ""
 	for _, d := range devices {
@@ -201,12 +243,16 @@ func installService(ctx context.Context, cfg serviceConfig) error {
 		return err
 	}
 	manifest := raytube.ManifestJSON
-	if cfg.Host != "" {
+	if cfg.studioApp() {
 		m, err := sol.ParseManifest(manifest)
 		if err != nil {
 			return err
 		}
-		manifest, err = json.Marshal(sol.Manifest{ID: launcherID, Name: "RayTube Studio", Version: m.Version, Exec: "raytube", Icon: "icon.svg", UI: "/", Scopes: []string{"dial"}})
+		app := sol.Manifest{ID: launcherID, Name: "RayTube Studio", Version: m.Version, Exec: "raytube", Icon: "icon.svg", Scopes: []string{}}
+		if cfg.Host != "" { // only a launcher has a page and dials
+			app.UI, app.Scopes = "/", []string{"dial"}
+		}
+		manifest, err = json.Marshal(app)
 		if err != nil {
 			return err
 		}
@@ -308,9 +354,7 @@ func readServiceConfig() (serviceConfig, error) {
 // A re-install stops the prior managed process before replacing its bundle.
 // For initial adoption, reject a standalone writer before changing anything.
 func preflightLibrary(dir, path string) error {
-	raw, err := os.ReadFile(filepath.Join(dir, "apps", "raytube", "studio-config.json"))
-	var prior serviceConfig
-	if err == nil && json.Unmarshal(raw, &prior) == nil && prior.Data == path {
+	if installedConfig(dir, "raytube").Data == path {
 		return nil
 	}
 	lock, err := lockData(path)
