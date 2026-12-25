@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -36,7 +37,11 @@ func TestPairedStudio(t *testing.T) {
 		cmd.Env = append(os.Environ(), "SOL_DIR="+dir)
 		b, err := cmd.Output()
 		if err != nil {
-			t.Fatalf("%s %s failed: %v", filepath.Base(bin), args[0], err)
+			why := ""
+			if x := (*exec.ExitError)(nil); errors.As(err, &x) {
+				why = string(x.Stderr)
+			}
+			t.Fatalf("%s %s failed: %v %s", filepath.Base(bin), args[0], err, why)
 		}
 		return strings.TrimSpace(string(b))
 	}
@@ -101,8 +106,8 @@ func TestPairedStudio(t *testing.T) {
 	wait := func(expr string) {
 		t.Helper()
 		if err := b.waitJS(ctx, expr, 15*time.Second); err != nil {
-			title, _ := js[string](b, "document.title")
-			t.Fatalf("%s: %v", title, err)
+			page, _ := js[string](b, "document.title+' '+location.pathname+' '+document.body.innerText.slice(0,600)+' '+[...document.querySelectorAll('a.app')].map(a=>a.href).join(' ')")
+			t.Fatalf("%s: %v", page, err)
 		}
 	}
 	click := func(selector string) {
@@ -116,7 +121,7 @@ func TestPairedStudio(t *testing.T) {
 		if err := b.navigate("http://" + strings.Replace(ui, "127.0.0.1", "localhost", 1) + "/"); err != nil {
 			t.Fatal(err)
 		}
-		click(`a.app[href^="http://raytube-studio.localhost:"]`)
+		click(`a[href^="http://raytube-studio.localhost:"]`)
 		wait(`location.pathname==="/studio" && location.search===""`)
 	}
 	launch()
@@ -147,13 +152,22 @@ func TestPairedStudio(t *testing.T) {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	launch()
+	open := time.Now()
+	for launch(); ; launch() { // Sol reports the host online a moment before it has started its apps
+		if err := b.waitJS(ctx, `!!document.querySelector("a[data-id=channels]")`, 3*time.Second); err == nil {
+			break
+		} else if time.Since(open) > 40*time.Second {
+			t.Logf("host: %s", run(host, rt, "service", "status"))
+			t.Fatalf("Studio never came back after the restart: %v", err)
+		}
+	}
+	t.Logf("Studio opened %.0f s after the host came online", time.Since(open).Seconds())
 	click(`a[data-id=channels]`)
-	wait(`document.querySelector("main").innerText.includes("Retained channel @retained")`)
-	if err := b.eval(`document.querySelector("[placeholder=handle]").value="paired";document.querySelector("[placeholder=Name]").value="Paired write";document.querySelector("main form").requestSubmit()`, nil); err != nil {
+	wait(`document.querySelector("#main").innerText.includes("Retained channel") && document.querySelector("main").innerText.includes("@retained")`)
+	if err := b.eval(`document.querySelector("[placeholder=handle]").value="paired";document.querySelector("[placeholder=Name]").value="Paired write";document.querySelector("[placeholder=handle]").form.requestSubmit()`, nil); err != nil {
 		t.Fatal(err)
 	}
-	wait(`document.querySelector("main").innerText.includes("Paired write @paired")`)
+	wait(`document.querySelector("main").innerText.includes("@paired")`)
 	if !strings.Contains(run(host, "sol", "do", "raytube.channels", "--json"), "Paired write") {
 		t.Fatal("write missing on host")
 	}
@@ -161,5 +175,39 @@ func TestPairedStudio(t *testing.T) {
 	wait(`document.body.hasAttribute("data-sol-watch")`)
 	click(`a[href="/studio"]`)
 	wait(`document.querySelector("main h1")?.textContent==="Videos"`)
+	// Turn the laptop off under This node, Devices. The switch must take effect at its next request.
+	if err := b.eval(`location.hash="#/devices"`, nil); err != nil {
+		t.Fatal(err)
+	}
+	wait(`[...document.querySelectorAll("#main .ui-setting")].some(r=>r.textContent.includes("Laptop")&&r.querySelector("input"))`)
+	if err := b.eval(`[...document.querySelectorAll("#main .ui-setting")].find(r=>r.textContent.includes("Laptop")).querySelector("input").click()`, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ; i++ {
+		if i == 50 {
+			t.Fatal("the switch for the laptop did nothing")
+		}
+		if out := run(host, "sol", "do", "raytube.devices", "--json"); strings.Contains(strings.ReplaceAll(out, " ", ""), `"name":"Laptop","this":false,"edits":false`) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := b.navigate("http://raytube-studio." + strings.Replace(ui, "127.0.0.1", "localhost", 1) + "/studio"); err != nil {
+		t.Fatal(err)
+	}
+	wait(`!document.querySelector("a[data-id=channels]") && document.readyState==="complete" && document.body.innerText.length>20`)
+	page, _ := js[string](b, "document.body.innerText")
+	t.Logf("turned off in the Studio, the laptop sees: %q", page)
+	run(host, rt, "service", "install", "--data", data, "--allow", "Laptop")
+	if err := b.navigate("http://raytube-studio." + strings.Replace(ui, "127.0.0.1", "localhost", 1) + "/studio"); err != nil {
+		t.Fatal(err)
+	}
+	wait(`!!document.querySelector("a[data-id=channels]")`)
+	run(host, rt, "service", "install", "--data", data)
+	if err := b.navigate("http://raytube-studio." + strings.Replace(ui, "127.0.0.1", "localhost", 1) + "/studio"); err != nil {
+		t.Fatal(err)
+	}
+	wait(`!document.querySelector("a[data-id=channels]") && /Studio unavailable|isn't running/.test(document.body.innerText)`)
+	t.Log("a device taken off the list is refused at once")
 	t.Log("restarted apps and background host, opened Studio from Sol Home, read original library and wrote through paired UI")
 }

@@ -40,7 +40,7 @@ func browserPath() (string, error) {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: browsertest logo DIR | probe | e2e")
+		return errors.New("usage: browsertest logo DIR | probe | shots | e2e")
 	}
 	bin, err := browserPath()
 	if err != nil {
@@ -68,6 +68,8 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("usage: browsertest logo DIR")
 		}
 		return logoCheck(b, args[1])
+	case "shots":
+		return shots(ctx, b, args[1:])
 	case "e2e":
 		return e2e(ctx, b, args[1:])
 	}

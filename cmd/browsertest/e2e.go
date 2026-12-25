@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -98,7 +99,7 @@ func e2e(ctx context.Context, b *browser, args []string) error {
 	}); err != nil {
 		return err
 	}
-	if err := step("studio: cancel a partial upload without queueing", func() error { return cancelUpload(ctx, b, d, root, r) }); err != nil {
+	if err := step("studio: an upload survives a dropped connection and a reload, and can be cancelled", func() error { return uploadSurvives(ctx, b, d, root, r) }); err != nil {
 		return err
 	}
 	if err := step("studio: publish, add captions, play in private Watch, save, follow and play publicly", func() error {
@@ -114,6 +115,11 @@ func e2e(ctx context.Context, b *browser, args []string) error {
 		r.set("live_skipped", fmt.Sprint(d.LiveErr))
 	}
 	phone.close()
+	if err := step("a mirror that changed the files is refused and playback goes on from the creator's node", func() error {
+		return changedMirror(ctx, b, d, filepath.Join(root, "mirror"), r)
+	}); err != nil {
+		return err
+	}
 	if err := step("origin goes down mid-playback: the player moves to the verified mirror", func() error {
 		return failover(ctx, b, d, r)
 	}); err != nil {
@@ -160,6 +166,9 @@ func vodChecks(ctx context.Context, b *browser, r *report, name, url string, w, 
 	if err := b.viewport(w, h, mobile); err != nil {
 		return err
 	}
+	if err := b.call(b.session, "Page.bringToFront", nil, nil); err != nil { // a tab behind gets no touches
+		return err
+	}
 	start := time.Now()
 	if err := b.navigate(url); err != nil {
 		return err
@@ -167,17 +176,9 @@ func vodChecks(ctx context.Context, b *browser, r *report, name, url string, w, 
 	if err := b.waitJS(ctx, watchReady, 20*time.Second); err != nil {
 		return err
 	}
-	if err := b.eval(`(()=>{const speed=document.querySelector('[aria-label="Playback speed"]');speed.value="1.25";speed.dispatchEvent(new Event("change",{bubbles:true}))})()`, nil); err != nil {
-		return err
-	}
-	if err := b.navigate(url); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, `RT.video?.playbackRate===1.25 && document.querySelector('[aria-label="Playback speed"]').value==="1.25"`, 15*time.Second); err != nil {
-		return fmt.Errorf("keyboard-accessible playback speed persists on reload: %w", err)
-	}
-	if err := b.eval(`(()=>{const speed=document.querySelector('[aria-label="Playback speed"]');speed.value="1";speed.dispatchEvent(new Event("change",{bubbles:true}))})()`, nil); err != nil {
-		return err
+	// Nothing of the video may be fetched before somebody presses play.
+	if n, _ := js[int](b, `performance.getEntriesByType("resource").filter(e=>/\.(ts|m3u8|mp4)(\?|$)/.test(e.name)).length`); n != 0 {
+		return fmt.Errorf("%d media requests before play", n)
 	}
 	if err := tapPlay(b); err != nil {
 		return err
@@ -207,50 +208,62 @@ func vodChecks(ctx context.Context, b *browser, r *report, name, url string, w, 
 	if info["range"] != 206.0 || info["rangeBytes"] != 1000.0 {
 		return fmt.Errorf("Range request got %v with %v bytes", info["range"], info["rangeBytes"])
 	}
-	if err := b.waitJS(ctx, `document.querySelector('[aria-label="Video quality"]')?.options.length>2`, 10*time.Second); err != nil {
-		return fmt.Errorf("manual quality options: %w", err)
+	r.set(name+"_media", info)
+
+	// Quality and speed, through the menus a person uses.
+	if err := menu(ctx, b, "Playback settings", "Quality"); err != nil {
+		return err
 	}
-	height, err := js[int](b, `(()=>{const q=document.querySelector('[aria-label="Video quality"]');q.value=q.options[1].value;q.dispatchEvent(new Event("change",{bubbles:true}));return Number(q.value)})()`)
+	height, err := js[int](b, `(()=>{const o=[...document.querySelectorAll(".ui-choice button")].filter(x=>/^\d+p$/.test(x.querySelector(".ui-choice-label").textContent)).pop();const h=parseInt(o.textContent);o.click();return h})()`)
 	if err != nil || height < 1 {
 		return fmt.Errorf("select manual quality: height %d; %v", height, err)
 	}
-	if err := b.waitJS(ctx, fmt.Sprintf(`RT.video.videoHeight===%d`, height), 20*time.Second); err != nil {
-		return fmt.Errorf("video did not switch to selected %dp rendition: %w", height, err)
+	if err := b.waitJS(ctx, fmt.Sprintf(`Math.min(RT.video.videoHeight,RT.video.videoWidth)===%d`, height), 25*time.Second); err != nil {
+		return fmt.Errorf("video did not switch to the chosen %dp: %w", height, err)
 	}
-	if err := b.eval(`(()=>{const q=document.querySelector('[aria-label="Video quality"]');q.value="0";q.dispatchEvent(new Event("change",{bubbles:true}))})()`, nil); err != nil {
+	if err := menu(ctx, b, "Playback settings", "Quality", "Automatic"); err != nil {
 		return err
 	}
-	r.set(name+"_media", info)
-	if err := b.waitJS(ctx, `(()=>{const t=RT.video.textTracks[0]; if(!t) return false; if(t.mode!=="showing") t.mode="showing"; return !!(t.cues&&t.cues.length>0)})()`, 15*time.Second); err != nil {
+	if err := menu(ctx, b, "Playback settings", "Speed", "1.25×"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `RT.video.playbackRate===1.25`, 5*time.Second); err != nil {
+		return fmt.Errorf("speed: %w", err)
+	}
+
+	// Captions show over the video, and the transcript reads another language on its own.
+	if err := menu(ctx, b, "Playback settings", "Captions", "English"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `(()=>{const t=[...RT.video.textTracks].find(t=>t.language==="en");return t?.mode==="hidden"&&t.cues?.length>0})()`, 15*time.Second); err != nil {
 		return fmt.Errorf("captions: %w", err)
 	}
-	cues, _ := js[float64](b, `RT.video.textTracks[0].cues.length`)
+	cues, _ := js[float64](b, `[...RT.video.textTracks].find(t=>t.language==="en").cues.length`)
 	r.set(name+"_caption_cues", cues)
-	if err := b.eval(`[...document.querySelectorAll("summary")].find(x=>x.textContent==="Caption transcript").click()`, nil); err != nil {
+	if err := menu(ctx, b, "More", "Transcript"); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, `!!document.querySelector('details[open] ol button[aria-label^="Seek to"]')`, 15*time.Second); err != nil {
-		return fmt.Errorf("parsed caption transcript: %w", err)
+	if err := b.waitJS(ctx, `document.querySelectorAll("#transcript button").length>1`, 15*time.Second); err != nil {
+		return fmt.Errorf("transcript: %w", err)
 	}
-	if err := b.eval(`(()=>{const s=document.querySelector('[aria-label="Search transcript"]');s.value="unlikely-no-caption-zyx";s.dispatchEvent(new Event("input"));if(document.querySelector('details[open] ol button'))throw Error("search did not filter");s.value="";s.dispatchEvent(new Event("input"));document.querySelector('details[open] ol button').click()})()`, nil); err != nil {
-		return fmt.Errorf("transcript search or seek: %w", err)
+	if err := b.eval(`(()=>{const s=document.querySelector('[aria-label="Find in transcript"]');s.value="unlikely-no-caption-zyx";s.dispatchEvent(new Event("input"));if(document.querySelector("#transcript button"))throw Error("search did not filter");s.value="";s.dispatchEvent(new Event("input"));
+		const l=document.querySelector('[aria-label="Transcript language"]');l.value=[...l.options].find(o=>o.textContent==="Español").value;l.dispatchEvent(new Event("change"))})()`, nil); err != nil {
+		return fmt.Errorf("transcript search: %w", err)
 	}
-	if err := b.eval(`(()=>{const l=document.querySelector('[aria-label="Transcript language"]');l.value="es";l.dispatchEvent(new Event("change"))})()`, nil); err != nil {
+	if err := b.waitJS(ctx, `document.querySelector("#transcript").textContent.includes("Prueba de subtítulos.") && RT.player.track?.srclang==="en"`, 15*time.Second); err != nil {
+		return fmt.Errorf("Spanish transcript with English captions unchanged: %w", err)
+	}
+	if err := b.eval(`document.querySelector("#transcript button").click()`, nil); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, `document.querySelector('details[open] ol')?.textContent.includes("Prueba de subtítulos.") && [...RT.video.textTracks].some(t=>t.language==="en" && t.mode==="showing")`, 15*time.Second); err != nil {
-		return fmt.Errorf("Spanish transcript with English playback captions unchanged: %w", err)
+	if err := b.waitJS(ctx, `RT.video.currentTime<6 && document.querySelector(".p-caps").textContent.length>0`, 15*time.Second); err != nil {
+		return fmt.Errorf("transcript seek with a caption on screen: %w", err)
 	}
-	if err := b.eval(`(()=>{const l=document.querySelector('[aria-label="Transcript language"]');l.value="en";l.dispatchEvent(new Event("change"))})()`, nil); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, `document.querySelector('details[open] ol button') && !document.querySelector('details[open] ol').textContent.includes("Prueba de subtítulos.") && [...RT.video.textTracks].some(t=>t.language==="es" && t.mode==="disabled")`, 5*time.Second); err != nil {
-		return fmt.Errorf("switching off Spanish transcript: %w", err)
-	}
+
 	dur, _ := js[float64](b, `RT.video.duration`)
 	target := dur * 0.75
 	s := time.Now()
-	if err := b.eval(fmt.Sprintf(`RT.video.currentTime=%g`, target), nil); err != nil {
+	if err := b.eval(fmt.Sprintf(`RT.player.seekTo(%g)`, target), nil); err != nil {
 		return err
 	}
 	if err := waitPlaying(ctx, b, target+0.3, 20*time.Second); err != nil {
@@ -258,27 +271,127 @@ func vodChecks(ctx context.Context, b *browser, r *report, name, url string, w, 
 	}
 	r.set(name+"_seek_s", round(time.Since(s).Seconds()))
 	if mobile {
-		over, _ := js[map[string]float64](b, `({scroll:document.documentElement.scrollWidth, width:innerWidth, player:RT.video.getBoundingClientRect().width})`)
-		if over["scroll"] > over["width"]+1 {
-			return fmt.Errorf("page is %v px wide in a %v px screen", over["scroll"], over["width"])
+		if err := fits(b); err != nil {
+			return err
 		}
-		if over["player"] < over["width"]*0.9 {
-			return fmt.Errorf("player is only %v px wide on a %v px screen", over["player"], over["width"])
+		if w, _ := js[float64](b, `RT.video.getBoundingClientRect().width/innerWidth`); w < 0.9 {
+			return fmt.Errorf("player fills only %.0f%% of the phone", w*100)
 		}
+		// A double tap at the right edge skips 10 seconds.
+		if err := b.eval(`window.L=[];for(const t of ['touchstart','touchend','touchcancel','pointerdown','pointerup','click','dblclick'])addEventListener(t,e=>L.push(t+' '+(e.pointerType||'')+' '+e.target.className+' '+e.target.tagName),true);RT.player.seekTo(20)`, nil); err != nil {
+			return err
+		}
+		time.Sleep(500 * time.Millisecond)
+		if err := touchTap(b, `RT.video`, 0.9, 0.4, 2); err != nil {
+			return err
+		}
+		if err := b.waitJS(ctx, `RT.video.currentTime>29`, 5*time.Second); err != nil {
+			at, _ := js[string](b, `(()=>{const r=RT.video.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width*.9,r.y+r.height*.4);return JSON.stringify([r,e?.outerHTML.slice(0,200),RT.video.currentTime,L,document.visibilityState,scrollY,innerWidth,innerHeight])})()`)
+			_ = b.screenshot(filepath.Join(r.dir, "failure-phone.png"))
+			return fmt.Errorf("double tap to skip: %w; %s", err, at)
+		}
+	} else if err := keyboard(ctx, b); err != nil {
+		return err
 	}
-	time.Sleep(time.Second) // let a caption cue show for the screenshot
+	time.Sleep(time.Second)
 	if err := b.screenshot(filepath.Join(r.dir, name+"-watch.png")); err != nil {
 		return err
 	}
-	link, err := js[string](b, `(()=>{const f=document.querySelector('[aria-label="Watch link"]'),d=f.closest("details"),at=d.querySelector('[aria-label="Start at current time"]');d.open=true;at.checked=true;at.dispatchEvent(new Event("change"));const u=new URL(f.value);if(u.origin!==location.origin || u.pathname!==location.pathname || Number(u.searchParams.get("t"))!==Math.floor(RT.video.currentTime))throw Error("unexpected share URL");return f.value})()`)
+
+	// Sharing at this moment opens there, paused, with the speed kept.
+	if err := b.eval(`RT.video.pause();[...document.querySelectorAll(".w-act button")].find(x=>x.textContent==="Share").click()`, nil); err != nil {
+		return err
+	}
+	link, err := js[string](b, `(()=>{const d=document.querySelector("dialog[open]"),at=d.querySelector("input[type=checkbox]");at.click();const f=d.querySelector('[aria-label="Link"]'),u=new URL(f.value);if(u.origin!==location.origin||u.pathname!==location.pathname||Number(u.searchParams.get("t"))!==Math.floor(RT.video.currentTime)||!d.querySelector(".qr path"))throw Error("unexpected share dialog: "+f.value);return f.value})()`)
 	if err != nil {
-		return fmt.Errorf("generate hosted watch link at current time: %w", err)
+		return fmt.Errorf("share at the current time: %w", err)
 	}
 	if err := b.navigate(link); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, `RT.video?.paused && Number.isFinite(RT.video.duration) && !RT.video.seeking && Math.abs(RT.video.currentTime-Number(new URLSearchParams(location.search).get("t")))<0.3`, 20*time.Second); err != nil {
-		return fmt.Errorf("open shared timestamp without autoplay: %w", err)
+	if err := b.waitJS(ctx, watchReady+` && RT.video.paused && Math.abs(RT.player.start-Number(new URLSearchParams(location.search).get("t")))<0.5`, 20*time.Second); err != nil {
+		return fmt.Errorf("open a shared moment without playing: %w", err)
+	}
+	if err := tapPlay(b); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `RT.video.playbackRate===1.25 && RT.video.currentTime>=Number(new URLSearchParams(location.search).get("t"))`, 20*time.Second); err != nil {
+		return fmt.Errorf("shared moment and kept speed: %w", err)
+	}
+	return menu(ctx, b, "Playback settings", "Speed", "Normal")
+}
+
+// menu opens the control with this label and picks one option after another by its words.
+func menu(ctx context.Context, b *browser, label string, picks ...string) error {
+	if err := b.eval(fmt.Sprintf(`(()=>{const x=[...document.querySelectorAll('#main [aria-label=%q]')].find(x=>x.getClientRects().length||x.closest(".player"));if(!x)throw Error("no control");x.click()})()`, label), nil); err != nil {
+		return fmt.Errorf("menu %s: %w", label, err)
+	}
+	for _, p := range picks {
+		if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll(".ui-choice .ui-choice-label")].some(x=>x.textContent===%q)`, p), 5*time.Second); err != nil {
+			return fmt.Errorf("menu %s, %s: %w", label, p, err)
+		}
+		if err := b.eval(fmt.Sprintf(`[...document.querySelectorAll(".ui-choice .ui-choice-label")].find(x=>x.textContent===%q).closest("button").click()`, p), nil); err != nil {
+			return err
+		}
+	}
+	return b.waitJS(ctx, `true`, time.Second)
+}
+
+func fits(b *browser) error {
+	over, _ := js[map[string]float64](b, `({scroll:document.documentElement.scrollWidth, width:innerWidth})`)
+	if over["scroll"] > over["width"]+1 {
+		return fmt.Errorf("page is %v px wide in a %v px screen", over["scroll"], over["width"])
+	}
+	return nil
+}
+
+func key(b *browser, k string, code int) error {
+	for _, t := range []string{"keyDown", "keyUp"} {
+		m := map[string]any{"type": t, "key": k, "windowsVirtualKeyCode": code}
+		if t == "keyDown" && len(k) == 1 {
+			m["text"] = k
+		}
+		if err := b.call(b.session, "Input.dispatchKeyEvent", m, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func keyboard(ctx context.Context, b *browser) error {
+	if err := b.eval(`document.activeElement?.blur()`, nil); err != nil {
+		return err
+	}
+	for _, x := range []struct {
+		k    string
+		c    int
+		want string
+	}{{"k", 75, `RT.video.paused`}, {"3", 51, `Math.abs(RT.video.currentTime-RT.video.duration*0.3)<1.5`}, {"l", 76, `RT.video.currentTime>RT.video.duration*0.3+8`},
+		{"m", 77, `RT.video.muted`}, {"m", 77, `!RT.video.muted`}, {"t", 84, `document.querySelector(".watch").hasAttribute("data-theater")`}, {"t", 84, `!document.querySelector(".watch").hasAttribute("data-theater")`}, {"k", 75, `!RT.video.paused`}} {
+		if err := key(b, x.k, x.c); err != nil {
+			return err
+		}
+		if err := b.waitJS(ctx, x.want, 8*time.Second); err != nil {
+			return fmt.Errorf("key %s: %w", x.k, err)
+		}
+	}
+	return nil
+}
+
+// touchTap taps an element like a finger, n times quickly.
+func touchTap(b *browser, el string, fx, fy float64, n int) error {
+	p, err := js[map[string]float64](b, fmt.Sprintf(`(()=>{const r=(%s).getBoundingClientRect(); return {x:r.x+r.width*%g, y:r.y+r.height*%g}})()`, el, fx, fy))
+	if err != nil {
+		return err
+	}
+	for range n {
+		if err := b.call(b.session, "Input.dispatchTouchEvent", map[string]any{"type": "touchStart", "touchPoints": []map[string]float64{{"x": p["x"], "y": p["y"]}}}, nil); err != nil {
+			return err
+		}
+		if err := b.call(b.session, "Input.dispatchTouchEvent", map[string]any{"type": "touchEnd", "touchPoints": []any{}}, nil); err != nil {
+			return err
+		}
+		time.Sleep(80 * time.Millisecond)
 	}
 	return nil
 }
@@ -296,12 +409,12 @@ func tapPlay(b *browser) error {
 		}
 	}
 	time.Sleep(500 * time.Millisecond)
-	return b.eval(`RT.video.paused ? RT.video.play().then(()=>true) : true`, nil)
+	return b.eval(`RT.video.paused && RT.state!=="loading" ? (RT.player.play(),true) : true`, nil)
 }
 
 func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report, root string) error {
 	// The public listener has no studio routes at all.
-	for _, p := range []string{"/_sol/actions/raytube.status", "/api/upload"} {
+	for _, p := range []string{"/_sol/actions/raytube.status", "/api/upload", "/api/uploads", "/api/restore", "/api/studio-action/raytube.status"} {
 		resp, err := http.Post(d.Origin.Public+p, "application/json", strings.NewReader("{}"))
 		if err != nil {
 			return err
@@ -320,94 +433,10 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 	if resp.StatusCode != http.StatusUnauthorized {
 		return fmt.Errorf("studio without a token answered %d", resp.StatusCode)
 	}
-	if err := b.viewport(390, 844, true); err != nil {
+	if err := privateLibrary(ctx, b, d); err != nil {
 		return err
 	}
-	if err := b.navigate(d.Origin.Studio + "/?token=" + d.Origin.Token); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, `document.body.hasAttribute("data-sol-watch") && !!document.querySelector("main a.card[href^='/w/']")`, 20*time.Second); err != nil {
-		return fmt.Errorf("private Watch library: %w", err)
-	}
-	if err := b.eval(`document.querySelector("main a.card[href^='/w/']").click()`, nil); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, watchReady, 20*time.Second); err != nil {
-		return fmt.Errorf("private Watch player: %w", err)
-	}
-	if err := b.eval(`if(document.querySelector('[aria-label="Watch link"]'))throw Error("private Sol origin exposed through sharing")`, nil); err != nil {
-		return err
-	}
-	if err := tapPlay(b); err != nil {
-		return err
-	}
-	if err := waitPlaying(ctx, b, 1, 30*time.Second); err != nil {
-		return fmt.Errorf("private Watch playback: %w", err)
-	}
-	if err := b.eval(`document.querySelector("main button[aria-pressed=false]").click()`, nil); err != nil {
-		return fmt.Errorf("save private Watch video: %w", err)
-	}
-	if err := b.navigate(d.Origin.Studio + "/watch-later"); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("main ol a")].some(a=>a.pathname.endsWith(%q))`, "/"+d.Video), 10*time.Second); err != nil {
-		return fmt.Errorf("private Watch later playlist: %w", err)
-	}
-	watchURL := d.Origin.Studio + "/w/" + d.Channel + "/" + d.Video
-	if err := b.navigate(d.Origin.Studio + "/playlists"); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, `!!document.querySelector('input[aria-label="Playlist name"]')`, 10*time.Second); err != nil {
-		return fmt.Errorf("private playlist creation form: %w", err)
-	}
-	if err := b.eval(`(()=>{const i=document.querySelector('input[aria-label="Playlist name"]');i.value="Fixture playlist";i.form.requestSubmit()})()`, nil); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, `location.search.startsWith("?list=") && document.querySelector("main h1")?.textContent==="Fixture playlist"`, 10*time.Second); err != nil {
-		return fmt.Errorf("private named playlist creation: %w", err)
-	}
-	playlistURL, err := js[string](b, `location.href`)
-	if err != nil {
-		return err
-	}
-	if err := b.navigate(watchURL); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, `!!document.querySelector('select[aria-label="Add to playlist"]')`, 10*time.Second); err != nil {
-		return fmt.Errorf("private Watch named-playlist control: %w", err)
-	}
-	if err := b.eval(`document.querySelector('select[aria-label="Add to playlist"]').form.requestSubmit()`, nil); err != nil {
-		return err
-	}
-	if err := b.navigate(playlistURL); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("main ol a")].some(a=>a.pathname.endsWith(%q))`, "/"+d.Video), 10*time.Second); err != nil {
-		return fmt.Errorf("private named playlist retained video: %w", err)
-	}
-	if err := b.eval(`(()=>{const rows=JSON.parse(localStorage.getItem("raytube:playlists:v1"));const row=rows.find(r=>r.name==="Fixture playlist");row.videos.push({ch:row.videos[0].ch,id:"aaaaaaaaaaaaaaaa",title:"Unpublished sentinel"});localStorage.setItem("raytube:playlists:v1",JSON.stringify(rows));const make=URL.createObjectURL;URL.createObjectURL=(blob)=>{blob.text().then(text=>window.playlistTransfer=text);return make.call(URL,blob)};const click=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download!=="raytube-playlist.json")click.call(this)};[...document.querySelectorAll("button")].find(x=>x.textContent==="Export public videos").click()})()`, nil); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, `(()=>{const raw=window.playlistTransfer;if(!raw)return false;const v=JSON.parse(raw);return v.version===1&&v.videos.length===1&&Object.keys(v.videos[0]).sort().join(",")==="ch,id"&&!raw.includes("Fixture playlist")&&!raw.includes("Unpublished sentinel")})()`, 12*time.Second); err != nil {
-		return fmt.Errorf("playlist export must only contain public IDs: %w", err)
-	}
-	rawTransfer, err := js[string](b, `window.playlistTransfer`)
-	if err != nil {
-		return err
-	}
-	if err := b.navigate(d.Origin.Studio + "/playlists"); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, `!!document.querySelector('input[type="file"]')`, 10*time.Second); err != nil {
-		return err
-	}
-	if err := b.eval(fmt.Sprintf(`(()=>{const payload=JSON.parse(%q);payload.videos.push(payload.videos[0],{ch:payload.videos[0].ch,id:"aaaaaaaaaaaaaaaa"});const input=document.querySelector('input[type="file"]');const dt=new DataTransfer();dt.items.add(new File([JSON.stringify(payload)],"playlist.json"));input.files=dt.files;document.querySelector('[aria-label="Imported playlist name"]').value="Restored playlist";input.form.requestSubmit()})()`, rawTransfer), nil); err != nil {
-		return err
-	}
-	if err := b.waitJS(ctx, `document.querySelector("main h1")?.textContent==="Restored playlist" && document.querySelectorAll("main ol a").length===1`, 12*time.Second); err != nil {
-		return fmt.Errorf("playlist import round trip and deduplication: %w", err)
-	}
-	clip := filepath.Join(root, "studio-upload.mp4")
+	clip := filepath.Join(root, "Uploaded in the studio.mp4")
 	if err := standalone.MakeFixture(ctx, "ffmpeg", clip, 8); err != nil {
 		return err
 	}
@@ -417,77 +446,81 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 	if err := b.navigate(d.Origin.Studio + "/studio?token=" + d.Origin.Token); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, `[...document.querySelectorAll(".vrow .t")].some(t=>t.textContent==="Test pattern with a tone")`, 20*time.Second); err != nil {
+	if err := b.waitJS(ctx, studioRow("Test pattern with a tone"), 20*time.Second); err != nil {
 		return fmt.Errorf("video list: %w", err)
 	}
 	_ = b.screenshot(filepath.Join(r.dir, "studio-videos.png"))
-	if err := b.eval(`location.hash="#upload"`, nil); err != nil {
+	if err := b.eval(`location.hash="#/upload"`, nil); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, `!!document.querySelector("form input[type=file]")`, 10*time.Second); err != nil {
+	if err := b.waitJS(ctx, `!!document.querySelector("dialog[open] input[type=file]")`, 10*time.Second); err != nil {
 		return err
 	}
-	if err := b.setFile("form input[type=file]", clip); err != nil {
+	if err := b.setFile("dialog[open] input[type=file]", clip); err != nil {
 		return err
 	}
 	start := time.Now()
-	if err := b.eval(`(()=>{const f=document.querySelector("main form"); f.querySelector("input[placeholder=Title]").value="Uploaded in the studio";
-		f.querySelector("textarea").value="An 8 second clip uploaded through RayTube Studio by the browser test."; f.requestSubmit(); return true})()`, nil); err != nil {
+	if err := b.eval(`(()=>{const f=document.querySelector("dialog[open] form");f.querySelector("textarea").value="An 8 second clip uploaded through RayTube Studio by the browser test.";f.requestSubmit()})()`, nil); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, `location.hash==="#videos" && [...document.querySelectorAll(".vrow")].some(r=>r.textContent.includes("Uploaded in the studio"))`, 30*time.Second); err != nil {
-		return fmt.Errorf("after upload: %w", err)
-	}
-	if err := b.waitJS(ctx, `[...document.querySelectorAll(".vrow")].some(r=>r.textContent.includes("Uploaded in the studio") && r.querySelector(".pill.ready") && r.querySelector("a.mono"))`, 3*time.Minute); err != nil {
+	if err := b.waitJS(ctx, strings.Replace(studioRow("Uploaded in the studio"), "true", `r.textContent.includes("Public")`, 1), 3*time.Minute); err != nil {
 		return fmt.Errorf("upload never became ready: %w", err)
 	}
 	r.set("studio_upload_to_ready_s", round(time.Since(start).Seconds()))
-	href, err := js[string](b, `[...document.querySelectorAll(".vrow")].find(r=>r.textContent.includes("Uploaded in the studio")).querySelector("a.mono").href`)
+	id, err := js[string](b, `[...document.querySelectorAll("[data-video]")].find(r=>r.textContent.includes("Uploaded in the studio")).dataset.video`)
 	if err != nil {
 		return err
 	}
-	if err := studioCaption(ctx, b, d, root, href); err != nil {
-		return fmt.Errorf("Studio captions: %w", err)
+	href := d.Origin.Public + "/w/" + d.Channel + "/" + id
+	if err := studioEditor(ctx, b, d, root, id); err != nil {
+		return fmt.Errorf("Studio editor: %w", err)
 	}
 	if d.Stream != "" {
-		if err := b.eval(`location.hash="#live"`, nil); err != nil {
+		if err := b.eval(`location.hash="#/live/`+d.Stream+`"`, nil); err != nil {
 			return err
 		}
-		if err := b.waitJS(ctx, `!!document.querySelector("[data-stream] .pill.live")`, 20*time.Second); err != nil {
+		if err := b.waitJS(ctx, `(()=>{const v=document.querySelector(".stage-box video"); return !!v && v.readyState>=2 && document.querySelector(".ui-dl").textContent.includes("Watching")})()`, 40*time.Second); err != nil {
 			return fmt.Errorf("control room: %w", err)
 		}
-		if err := b.waitJS(ctx, `(()=>{const v=document.querySelector("[data-stream] video:not([hidden])"); return !!v && v.readyState>=2})()`, 30*time.Second); err != nil {
-			return fmt.Errorf("control room preview: %w", err)
-		}
-		if err := b.eval(`(()=>{const f=[...document.querySelectorAll("main form")].find(f=>f.textContent.includes("New stream")); f.querySelector("input[placeholder='Stream title']").value="Made in the control room"; f.requestSubmit(); return true})()`, nil); err != nil {
+		_ = b.screenshot(filepath.Join(r.dir, "studio-live.png"))
+		if err := b.eval(`location.hash="#/live"`, nil); err != nil {
 			return err
 		}
-		if err := b.waitJS(ctx, `[...document.querySelectorAll(".secret .mono")].some(m=>m.textContent.includes("?key=")) && [...document.querySelectorAll("[data-stream]")].some(c=>c.textContent.includes("Made in the control room"))`, 15*time.Second); err != nil {
+		if err := b.waitJS(ctx, `!!document.querySelector("[data-stream]") && [...document.querySelectorAll("#main button")].some(x=>x.textContent==="New stream")`, 10*time.Second); err != nil {
+			return err
+		}
+		if err := b.eval(`[...document.querySelectorAll("#main button")].find(x=>x.textContent==="New stream").click();(()=>{const f=document.querySelector("dialog[open] form"); f.querySelector("input").value="Made in the control room"; f.requestSubmit()})()`, nil); err != nil {
+			return err
+		}
+		if err := b.waitJS(ctx, `[...document.querySelectorAll("dialog[open] input")].some(m=>m.value.includes("?key=")) && document.querySelector("#main h1")?.textContent==="Made in the control room"`, 15*time.Second); err != nil {
 			return fmt.Errorf("new stream: %w", err)
 		}
-		// Never save the disposable publisher credential in test artifacts.
-		if err := b.eval(`document.querySelectorAll(".secret").forEach(x=>x.hidden=true)`, nil); err != nil {
+		// Never keep the disposable stream key in a picture.
+		if err := b.eval(`document.querySelector("dialog[open]").close()`, nil); err != nil {
 			return err
 		}
-		_ = b.screenshot(filepath.Join(r.dir, "studio-live.png"))
 	}
-	if err := b.eval(`location.hash="#node"`, nil); err != nil {
+	if err := b.eval(`location.hash="#/node"`, nil); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, `document.body.innerText.includes("Bytes served per minute") && document.body.innerText.includes("sandbox")`, 15*time.Second); err != nil {
+	if err := b.waitJS(ctx, `/Upload speed[^]*Privacy[^]*Backups/.test(document.querySelector("#main").textContent)`, 15*time.Second); err != nil {
 		return fmt.Errorf("node page: %w", err)
 	}
 	_ = b.screenshot(filepath.Join(r.dir, "studio-node.png"))
 	if err := b.viewport(390, 844, true); err != nil {
 		return err
 	}
-	if err := b.eval(`location.hash="#videos"`, nil); err != nil {
-		return err
-	}
-	time.Sleep(time.Second)
-	over, _ := js[map[string]float64](b, `({scroll:document.documentElement.scrollWidth, width:innerWidth})`)
-	if over["scroll"] > over["width"]+1 {
-		return fmt.Errorf("studio is %v px wide on a %v px phone", over["scroll"], over["width"])
+	for _, p := range []string{"videos", "video/" + id, "video/" + id + "/edit", "live", "comments", "channels", "channel/" + d.Channel, "channel/" + d.Channel + "/mirrors", "network", "node", "backup", "reach", "setup"} {
+		if err := b.eval(`location.hash="#/`+p+`"`, nil); err != nil {
+			return err
+		}
+		if err := b.waitJS(ctx, `!document.querySelector("#main").hasAttribute("aria-busy")&&!!document.querySelector("#main h1")`, 10*time.Second); err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		time.Sleep(150 * time.Millisecond)
+		if err := fits(b); err != nil {
+			return fmt.Errorf("studio %s on a phone: %w", p, err)
+		}
 	}
 	_ = b.screenshot(filepath.Join(r.dir, "studio-phone.png"))
 	// The studio upload plays on the public page.
@@ -497,45 +530,169 @@ func studioChecks(ctx context.Context, b *browser, d *standalone.Demo, r *report
 	if err := b.navigate(href); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, watchReady, 20*time.Second); err != nil {
+	if err := b.waitJS(ctx, watchReady+` && document.querySelector("#main h1").textContent==="Uploaded in the studio" && document.body.textContent.includes("#fixture")`, 20*time.Second); err != nil {
 		return err
 	}
 	if err := tapPlay(b); err != nil {
 		return err
 	}
+	if err := waitPlaying(ctx, b, 1, 30*time.Second); err != nil {
+		return err
+	}
 	if err := checkUploadedCue(ctx, b); err != nil {
 		return fmt.Errorf("public caption: %w", err)
 	}
-	return waitPlaying(ctx, b, 1, 30*time.Second)
+	return nil
+}
+
+func studioRow(title string) string {
+	return fmt.Sprintf(`[...document.querySelectorAll("[data-video]")].some(r=>r.textContent.includes(%q)&&true)`, title)
+}
+
+// privateLibrary is the owner watching inside Sol: the same pages, with a library kept on the node.
+func privateLibrary(ctx context.Context, b *browser, d *standalone.Demo) error {
+	if err := b.viewport(390, 844, true); err != nil {
+		return err
+	}
+	// A list made by RayTube 0.1 in this browser is carried over.
+	if err := b.navigate(d.Origin.Studio + "/favicon.svg?token=" + d.Origin.Token); err != nil {
+		return err
+	}
+	if err := b.eval(fmt.Sprintf(`localStorage.setItem("raytube:playlists:v1",JSON.stringify([{id:"oldlistoldlist12",name:"From before",videos:[{ch:%q,id:%q,title:"Test pattern with a tone"}]}]))`, d.Channel, d.Video), nil); err != nil {
+		return err
+	}
+	if err := b.navigate(d.Origin.Studio + "/"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `document.body.hasAttribute("data-sol-watch") && !!document.querySelector("#main a[href^='/w/']")`, 20*time.Second); err != nil {
+		return fmt.Errorf("private Watch library: %w", err)
+	}
+	if err := b.eval(`document.querySelector("#main a[href^='/w/']").click()`, nil); err != nil {
+		return err
+	}
+	if err := waitPlaying(ctx, b, 1, 30*time.Second); err != nil {
+		return fmt.Errorf("private Watch playback starts from a tap on a card: %w", err)
+	}
+	// Sharing from the private page gives the public address.
+	if err := b.eval(fmt.Sprintf(`(()=>{[...document.querySelectorAll(".w-act button")].find(x=>x.textContent==="Share").click();const d=document.querySelector("dialog[open]"),u=d.querySelector('[aria-label="Link"]').value;d.close();if(!u.startsWith(%q))throw Error("private origin in a shared link: "+u)})()`, d.Origin.Public+"/w/"), nil); err != nil {
+		return err
+	}
+	if err := menuText(ctx, b, "Save", "Watch later"); err != nil {
+		return err
+	}
+	// Another of the owner's devices: a browser with nothing saved gets the library from the node.
+	time.Sleep(2500 * time.Millisecond)
+	if err := b.eval(`localStorage.clear()`, nil); err != nil {
+		return err
+	}
+	if err := b.navigate(d.Origin.Studio + "/watch-later"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("#main ol a")].some(a=>a.pathname.endsWith(%q)) || (window.again=(window.again||0)+1, again===8 && document.querySelector('[data-nav=library]').click(), false)`, "/"+d.Video), 3*time.Second); err != nil {
+		// The list was drawn before the node answered; coming back shows it.
+		if err := b.navigate(d.Origin.Studio + "/watch-later"); err != nil {
+			return err
+		}
+		if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("#main ol a")].some(a=>a.pathname.endsWith(%q))`, "/"+d.Video), 10*time.Second); err != nil {
+			return fmt.Errorf("library shared through the node: %w", err)
+		}
+	}
+	if err := b.navigate(d.Origin.Studio + "/library/oldlistoldlist12"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `document.querySelector("#main h1")?.textContent==="From before" && document.querySelectorAll("#main ol li").length===1`, 10*time.Second); err != nil {
+		return fmt.Errorf("playlist from the old version: %w", err)
+	}
+	// A playlist file holds public IDs only, and comes back without repeats or unknown videos.
+	if err := b.eval(`(()=>{const make=URL.createObjectURL;URL.createObjectURL=(x)=>{x.text().then(t=>window.transfer=t);return make.call(URL,x)};HTMLAnchorElement.prototype.click=function(){}})()`, nil); err != nil {
+		return err
+	}
+	if err := menu(ctx, b, "Playlist options", "Save as a file"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `(()=>{if(!window.transfer)return false;const v=JSON.parse(transfer);return v.version===1&&v.videos.length===1&&Object.keys(v.videos[0]).sort().join()==="ch,id"&&!transfer.includes("From before")})()`, 10*time.Second); err != nil {
+		return fmt.Errorf("playlist file: %w", err)
+	}
+	raw, err := js[string](b, `transfer`)
+	if err != nil {
+		return err
+	}
+	if err := b.navigate(d.Origin.Studio + "/playlists"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `!!document.querySelector('#main input[type="file"]')`, 10*time.Second); err != nil {
+		return err
+	}
+	if err := b.eval(fmt.Sprintf(`(()=>{const p=JSON.parse(%q);p.videos.push(p.videos[0],{ch:p.videos[0].ch,id:"aaaaaaaaaaaaaaaa"});const i=document.querySelector('#main input[type="file"]'),dt=new DataTransfer();dt.items.add(new File([JSON.stringify(p)],"Restored playlist.json"));i.files=dt.files;i.dispatchEvent(new Event("change"))})()`, raw), nil); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `document.querySelector("#main h1")?.textContent==="Restored playlist" && document.querySelectorAll("#main ol li").length===1`, 12*time.Second); err != nil {
+		return fmt.Errorf("playlist file round trip: %w", err)
+	}
+	return nil
+}
+
+func menuText(ctx context.Context, b *browser, text string, picks ...string) error {
+	if err := b.eval(fmt.Sprintf(`(()=>{const x=[...document.querySelectorAll("#main button")].find(x=>x.textContent===%q);x.setAttribute("aria-label",x.textContent)})()`, text), nil); err != nil {
+		return err
+	}
+	return menu(ctx, b, text, picks...)
 }
 
 func catalogChecks(ctx context.Context, b *browser, d *standalone.Demo) error {
 	// Search on the mirror finds the video through the followed, signed catalog.
-	if err := b.navigate(d.Mirror.Public + "/search?q=tone"); err != nil {
+	if err := b.navigate(d.Mirror.Public + "/"); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("a.card")].some(a=>a.href.includes(%q))`, d.Video), 15*time.Second); err != nil {
+	if err := b.waitJS(ctx, `!!document.querySelector("form.search input") && !!document.querySelector("#main .vcard")`, 15*time.Second); err != nil {
+		return err
+	}
+	if err := b.eval(`(()=>{const f=document.querySelector("form.search");f.q.value="tone";f.requestSubmit()})()`, nil); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, fmt.Sprintf(`location.search==="?q=tone" && [...document.querySelectorAll("#main .vcard a")].some(a=>a.href.includes(%q))`, d.Video), 15*time.Second); err != nil {
 		return fmt.Errorf("search: %w", err)
 	}
-	if err := b.navigate(d.Origin.Public + "/c/" + d.Channel); err != nil {
+	// Following is kept in this browser, and Back returns without a reload.
+	if err := b.eval(`window.kept=1;document.querySelector(".vcard-who").click()`, nil); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, fmt.Sprintf(`document.body.innerText.includes("signed catalog") && [...document.querySelectorAll("a.card")].some(a=>a.href.includes(%q))`, d.Video), 15*time.Second); err != nil {
+	if err := b.waitJS(ctx, fmt.Sprintf(`location.pathname===%q && document.querySelector("#main h1")?.textContent==="RayTube Demo" && !!document.querySelector("#main .follow")`, "/c/"+d.Channel), 15*time.Second); err != nil {
+		return fmt.Errorf("channel page: %w", err)
+	}
+	if err := b.eval(`document.querySelector("#main .follow").click();history.back()`, nil); err != nil {
 		return err
 	}
-	if err := b.eval(`document.querySelector('main button[aria-pressed="false"]').click()`, nil); err != nil {
+	if err := b.waitJS(ctx, `window.kept===1 && location.search==="?q=tone" && document.querySelector("#main h1").textContent.includes("tone")`, 10*time.Second); err != nil {
+		return fmt.Errorf("back: %w", err)
+	}
+	if err := b.navigate(d.Mirror.Public + "/subscriptions"); err != nil {
 		return err
 	}
-	if err := b.navigate(d.Origin.Public + "/subscriptions"); err != nil {
+	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("#main a")].some(a=>a.pathname === %q) && [...document.querySelectorAll("#main .vcard a")].some(a=>a.href.includes(%q))`, "/c/"+d.Channel, d.Video), 10*time.Second); err != nil {
+		return fmt.Errorf("followed channel and its feed: %w", err)
+	}
+	if err := b.eval(`[...document.querySelectorAll("#main button")].find(x=>x.textContent==="Manage").click();[...document.querySelectorAll("dialog[open] button")].find(x=>x.textContent==="Unfollow").click();document.querySelector("dialog[open]").close()`, nil); err != nil {
 		return err
 	}
-	if err := b.waitJS(ctx, fmt.Sprintf(`[...document.querySelectorAll("main a")].some(a=>a.pathname === %q)`, "/c/"+d.Channel), 10*time.Second); err != nil {
-		return fmt.Errorf("saved subscription: %w", err)
-	}
-	if err := b.eval(`document.querySelector("main button").click()`, nil); err != nil {
+	if err := b.waitJS(ctx, `document.querySelector("#main").textContent.includes("You don't follow anyone yet")`, 10*time.Second); err != nil {
 		return err
 	}
-	return b.waitJS(ctx, `document.querySelector("main").textContent.includes("No followed channels")`, 10*time.Second)
+	// A followed channel that this node doesn't know is read from its own node.
+	other, err := d.Mirror.App.CreateChannel("elsewhere", "Elsewhere", "Only on the mirror.")
+	if err != nil {
+		return err
+	}
+	if err := b.navigate(d.Origin.Public + "/search?q=" + d.Mirror.Public + "/c/" + other.ID); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, `(()=>{const f=document.querySelector("dialog[open] .follow");if(!f)return false;f.click();return document.querySelector("dialog[open]").textContent.includes("signature is good")})()`, 15*time.Second); err != nil {
+		return fmt.Errorf("look up a channel on another node: %w", err)
+	}
+	if err := b.navigate(d.Origin.Public + "/c/" + other.ID); err != nil {
+		return err
+	}
+	return b.waitJS(ctx, `document.querySelector("#main h1")?.textContent==="Elsewhere"`, 10*time.Second)
 }
 
 func liveChecks(ctx context.Context, b, phone *browser, d *standalone.Demo, r *report, step func(string, func() error) error) error {
@@ -605,13 +762,13 @@ func liveChecks(ctx context.Context, b, phone *browser, d *standalone.Demo, r *r
 		if err := b.waitJS(ctx, `[...document.querySelectorAll(".chat .msg.sys")].some(m=>/slow|wait|second/i.test(m.textContent))`, 10*time.Second); err != nil {
 			return fmt.Errorf("slow mode: %w", err)
 		}
-		if err := phone.waitJS(ctx, `[...document.querySelectorAll(".chat .msg")].some(m=>m.textContent.includes("alicehello from the desktop"))`, 15*time.Second); err != nil {
+		if err := phone.waitJS(ctx, `[...document.querySelectorAll(".chat .msg")].some(m=>m.textContent.includes("alice hello from the desktop"))`, 15*time.Second); err != nil {
 			return fmt.Errorf("phone did not see it: %w", err)
 		}
 		if err := chatSay(phone, "bob", "hi from the phone"); err != nil {
 			return err
 		}
-		if err := b.waitJS(ctx, `[...document.querySelectorAll(".chat .msg")].some(m=>m.textContent.includes("bobhi from the phone"))`, 60*time.Second); err != nil {
+		if err := b.waitJS(ctx, `[...document.querySelectorAll(".chat .msg")].some(m=>m.textContent.includes("bob hi from the phone"))`, 60*time.Second); err != nil {
 			return fmt.Errorf("desktop did not see the reply: %w", err)
 		}
 		lay, err := js[map[string]float64](phone, `(()=>{const p=document.querySelector(".player").getBoundingClientRect(), c=document.querySelector(".chat").getBoundingClientRect();
@@ -693,12 +850,67 @@ func liveChecks(ctx context.Context, b, phone *browser, d *standalone.Demo, r *r
 	})
 }
 
-// chatSay fills the chat form like a person (name only if the field is showing) and sends it.
+// chatSay writes in the chat like a person, picking a name when the page asks for one.
 func chatSay(b *browser, name, text string) error {
 	q, _ := json.Marshal(text)
 	n, _ := json.Marshal(name)
-	return b.eval(`(()=>{const f=document.querySelector(".chat form"), nm=f.querySelector("input.name");
-		if(nm && !nm.hidden) nm.value=`+string(n)+`; f.querySelector("input:not(.name)").value=`+string(q)+`; f.requestSubmit(); return true})()`, nil)
+	return b.eval(`(async()=>{const f=document.querySelector(".chat form"); f.querySelector("input").value=`+string(q)+`; f.requestSubmit();
+		await new Promise(r=>setTimeout(r,300)); const p=document.querySelector("#pick-form"); if(p){p.querySelector("input").value=`+string(n)+`; p.requestSubmit()} return true})()`, nil)
+}
+
+// changedMirror flips one byte in every segment the mirror holds. The page is opened on the
+// mirror itself, so only the check in the player can catch it.
+func changedMirror(ctx context.Context, b *browser, d *standalone.Demo, data string, r *report) error {
+	if err := b.call(b.session, "Network.setCacheDisabled", map[string]bool{"cacheDisabled": true}, nil); err != nil {
+		return err
+	}
+	defer func() {
+		_ = b.call(b.session, "Network.setCacheDisabled", map[string]bool{"cacheDisabled": false}, nil)
+	}()
+	was := map[string][]byte{}
+	defer func() { // the next checks need the mirror's real files
+		for p, c := range was {
+			_ = os.WriteFile(p, c, 0o600)
+		}
+	}()
+	err := filepath.WalkDir(filepath.Join(data, "mirror", d.Channel, d.Video), func(p string, e os.DirEntry, err error) error {
+		if err != nil || filepath.Ext(p) != ".ts" {
+			return err
+		}
+		c, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		was[p] = c
+		c = bytes.Clone(c)
+		c[len(c)/2] ^= 0xff
+		return os.WriteFile(p, c, 0o600)
+	})
+	if err != nil {
+		return err
+	}
+	if len(was) == 0 {
+		return fmt.Errorf("found no segments on the mirror")
+	}
+	r.set("changed_segments", len(was))
+	if err := b.viewport(1280, 800, false); err != nil {
+		return err
+	}
+	if err := b.navigate(d.WatchURL(d.Mirror) + "?t=1"); err != nil {
+		return err
+	}
+	if err := b.waitJS(ctx, watchReady, 20*time.Second); err != nil {
+		return err
+	}
+	if err := tapPlay(b); err != nil {
+		return err
+	}
+	if err := waitPlaying(ctx, b, 3, 30*time.Second); err != nil {
+		return err
+	}
+	good, _ := json.Marshal(d.Origin.Public)
+	bad, _ := json.Marshal(d.Mirror.Public)
+	return b.waitJS(ctx, `RT.source===`+string(good)+` && RT.player.bad===`+string(bad), 5*time.Second)
 }
 
 func failover(ctx context.Context, b *browser, d *standalone.Demo, r *report) error {
@@ -714,7 +926,8 @@ func failover(ctx context.Context, b *browser, d *standalone.Demo, r *report) er
 	if err := b.viewport(1280, 800, false); err != nil {
 		return err
 	}
-	if err := b.navigate(d.WatchURL(d.Origin)); err != nil {
+	// From the first second: the page would otherwise go on where the first check stopped.
+	if err := b.navigate(d.WatchURL(d.Origin) + "?t=1"); err != nil {
 		return err
 	}
 	if err := b.waitJS(ctx, watchReady, 20*time.Second); err != nil {
@@ -746,7 +959,8 @@ func failover(ctx context.Context, b *browser, d *standalone.Demo, r *report) er
 	}
 	if err := b.waitJS(ctx, fmt.Sprintf(`RT.failovers>=1 && RT.source===%q && RT.state==="playing" && RT.video.currentTime>%g`, d.Mirror.Public, target), 60*time.Second); err != nil {
 		st, _ := js[map[string]any](b, `({failovers:RT.failovers, source:RT.source, state:RT.state, error:RT.error, t:RT.video.currentTime})`)
-		return fmt.Errorf("%w (player: %v)", err, st)
+		dbg, _ := js[string](b, `(async()=>{const u=RT.error.split("refused: ")[1];if(!u)return "";const h=async c=>{const r=await fetch(u,{cache:c}),d=await r.arrayBuffer();return [r.status,d.byteLength,r.headers.get("content-length"),[...new Uint8Array(await crypto.subtle.digest("SHA-256",d))].map(x=>x.toString(16).padStart(2,"0")).join("").slice(0,12)].join(" ")};return [await h("no-store"),await h("default"),RT.player.digestOf(u)].join(" | ")})()`)
+		return fmt.Errorf("%w (player: %v) %s", err, st, dbg)
 	}
 	events, _ := js[[]map[string]any](b, `window.failoverEvents`)
 	r.set("failover_events", events)

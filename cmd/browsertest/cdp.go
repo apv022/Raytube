@@ -402,8 +402,5 @@ func (b *browser) setFile(selector, path string) error {
 	if r.Result.ObjectID == "" {
 		return fmt.Errorf("no element %s", selector)
 	}
-	if err := b.call(b.session, "DOM.setFileInputFiles", map[string]any{"files": []string{path}, "objectId": r.Result.ObjectID}, nil); err != nil {
-		return err
-	}
-	return b.eval(`document.querySelector(`+string(q)+`).dispatchEvent(new Event("change",{bubbles:true}))`, nil)
+	return b.call(b.session, "DOM.setFileInputFiles", map[string]any{"files": []string{path}, "objectId": r.Result.ObjectID}, nil) // fires change itself
 }
