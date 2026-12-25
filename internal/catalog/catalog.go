@@ -87,6 +87,23 @@ type Caption struct {
 	Path  string `json:"path"`
 }
 
+// Storyboard is one sheet of small frames for the seek bar: frame i is at i*Interval seconds,
+// in row i/Cols, column i%Cols.
+type Storyboard struct {
+	Path     string  `json:"path"`
+	Interval float64 `json:"interval"`
+	Count    int     `json:"count"`
+	Cols     int     `json:"cols"`
+	Width    int     `json:"width"`
+	Height   int     `json:"height"`
+}
+
+// Chapter is a named start time in a video.
+type Chapter struct {
+	At    float64 `json:"at"`
+	Title string  `json:"title"`
+}
+
 // Manifest describes the files of one video. It is stored as manifest.json beside the media
 // and trusted through the digest the signed catalog gives for it.
 type Manifest struct {
@@ -102,6 +119,7 @@ type Manifest struct {
 	Thumbnail  string      `json:"thumbnail,omitempty"`
 	Renditions []Rendition `json:"renditions"`
 	Captions   []Caption   `json:"captions,omitempty"`
+	Storyboard *Storyboard `json:"storyboard,omitempty"`
 	Files      []File      `json:"files"`
 }
 
@@ -117,6 +135,32 @@ type Entry struct {
 	Thumbnail   string    `json:"thumbnail,omitempty"`
 	Captions    []string  `json:"captions,omitempty"` // languages, for search and listing
 	Bytes       int64     `json:"bytes"`              // sum of the video's files, for mirror policies
+
+	// Added after v0.1. They are left out when empty, so a catalog that uses none of them is
+	// byte for byte what v0.1 signed; v0.1 followers refuse a catalog that does use them.
+	Tags       []string  `json:"tags,omitempty"`
+	Category   string    `json:"category,omitempty"`
+	Language   string    `json:"language,omitempty"`
+	Licence    string    `json:"licence,omitempty"`
+	Sensitive  string    `json:"sensitive,omitempty"` // the creator's warning; "" means none
+	Chapters   []Chapter `json:"chapters,omitempty"`
+	Height     int       `json:"height,omitempty"`
+	NoDownload bool      `json:"no_download,omitempty"`
+	NoComments bool      `json:"no_comments,omitempty"`
+}
+
+// Playlist is a creator's ordered list of the channel's own videos.
+type Playlist struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Videos      []string `json:"videos"`
+}
+
+// Link is a labelled web address on a channel page.
+type Link struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
 }
 
 // Live is a public livestream the channel announces (chat and media are origin-only).
@@ -138,6 +182,10 @@ type Profile struct {
 	Handle      string `json:"handle"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	Support     string `json:"support,omitempty"` // how viewers can support the creator, plain text
+	Links       []Link `json:"links,omitempty"`
+	Avatar      *File  `json:"avatar,omitempty"` // served at /c/{channel}/art/avatar.jpg
+	Banner      *File  `json:"banner,omitempty"` // served at /c/{channel}/art/banner.jpg
 }
 
 // Catalog is a channel's signed, versioned list of public videos.
@@ -154,6 +202,8 @@ type Catalog struct {
 	Live      []Live      `json:"live"`
 	Withdrawn []Withdrawn `json:"withdrawn"`
 	Pins      []string    `json:"pins"` // videos the creator asks mirrors to keep
+	Playlists []Playlist  `json:"playlists,omitempty"`
+	Closed    bool        `json:"closed,omitempty"` // the creator closed the channel: a final catalog
 	Sig       string      `json:"sig,omitempty"`
 }
 
@@ -204,6 +254,10 @@ const (
 	MaxManifestBytes = 8 << 20
 	MaxVideos        = 20000
 	MaxFiles         = 50000
+
+	MaxPlaylists      = 500
+	MaxPlaylistVideos = 1000
+	MaxArtBytes       = 2 << 20
 )
 
 var (
@@ -230,20 +284,57 @@ func Parse(raw []byte, now time.Time) (*Catalog, error) {
 	if len(raw) > MaxCatalogBytes {
 		return nil, errors.New("catalog: too large")
 	}
-	var c Catalog
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil {
+	// The signature covers the document as received, fields this version doesn't know included,
+	// so a newer node can add fields without older followers refusing its catalogs.
+	msg, err := rawSigningBytes(raw)
+	if err != nil {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
-	if err := c.Verify(now); err != nil {
+	var c Catalog
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	normalize(&c)
+	if err := c.verify(msg, now); err != nil {
 		return nil, err
 	}
 	return &c, nil
 }
 
+func rawSigningBytes(raw []byte) ([]byte, error) {
+	b, err := canon.JSON(raw) // refuses duplicate keys and trailing data
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	delete(m, "sig")
+	for k := range m {
+		// encoding/json matches keys in any letter case, so a second spelling of a known key
+		// could mean something else to another reader.
+		if k != strings.ToLower(k) {
+			return nil, fmt.Errorf("unexpected key %q", k)
+		}
+	}
+	if b, err = canon.Marshal(m); err != nil {
+		return nil, err
+	}
+	return append([]byte(catalogDomain), b...), nil
+}
+
 // Verify checks the signature and the shape of c.
 func (c *Catalog) Verify(now time.Time) error {
+	normalize(c)
+	msg, err := c.signingBytes()
+	if err != nil {
+		return err
+	}
+	return c.verify(msg, now)
+}
+
+func (c *Catalog) verify(msg []byte, now time.Time) error {
 	if c.Type != "raytube.catalog" || c.V != Version {
 		return errors.New("catalog: unknown type or version")
 	}
@@ -254,11 +345,6 @@ func (c *Catalog) Verify(now time.Time) error {
 	sig, err := base64.StdEncoding.DecodeString(c.Sig)
 	if err != nil || len(sig) != ed25519.SignatureSize {
 		return errors.New("catalog: bad signature encoding")
-	}
-	normalize(c)
-	msg, err := c.signingBytes()
-	if err != nil {
-		return err
 	}
 	if !ed25519.Verify(pub, msg, sig) {
 		return errors.New("catalog: signature does not verify")
@@ -293,6 +379,31 @@ func (c *Catalog) Verify(now time.Time) error {
 	for _, e := range c.Endpoints {
 		if !strings.HasPrefix(e, "http://") && !strings.HasPrefix(e, "https://") {
 			return errors.New("catalog: endpoint is not an http(s) URL")
+		}
+	}
+	for _, l := range c.Profile.Links {
+		if !strings.HasPrefix(l.URL, "http://") && !strings.HasPrefix(l.URL, "https://") {
+			return errors.New("catalog: channel link is not an http(s) URL")
+		}
+	}
+	for _, f := range []*File{c.Profile.Avatar, c.Profile.Banner} {
+		if f != nil && (!hexRe.MatchString(f.SHA256) || f.Size < 0 || f.Size > MaxArtBytes) {
+			return errors.New("catalog: bad channel picture")
+		}
+	}
+	if len(c.Playlists) > MaxPlaylists {
+		return errors.New("catalog: too many playlists")
+	}
+	lists := map[string]bool{}
+	for _, p := range c.Playlists {
+		if !ValidVideoID(p.ID) || lists[p.ID] || len(p.Videos) > MaxPlaylistVideos {
+			return errors.New("catalog: bad playlist")
+		}
+		lists[p.ID] = true
+		for _, id := range p.Videos {
+			if !ValidVideoID(id) {
+				return errors.New("catalog: bad playlist entry")
+			}
 		}
 	}
 	return nil
@@ -357,6 +468,12 @@ func ParseManifest(raw []byte, want, channel, video string) (*Manifest, error) {
 		}
 		have[f.Path] = true
 	}
+	if m.Storyboard != nil {
+		s := m.Storyboard
+		if s.Interval <= 0 || s.Count < 1 || s.Count > 1000 || s.Cols < 1 || s.Cols > 100 || s.Width < 1 || s.Width > 1000 || s.Height < 1 || s.Height > 2000 {
+			return nil, errors.New("manifest: bad storyboard")
+		}
+	}
 	for _, p := range append([]string{m.Master, m.MP4, m.Thumbnail}, paths(m)...) {
 		if p != "" && !have[p] {
 			return nil, fmt.Errorf("manifest: %q is not among its files", p)
@@ -372,6 +489,9 @@ func paths(m Manifest) []string {
 	}
 	for _, c := range m.Captions {
 		out = append(out, c.Path)
+	}
+	if m.Storyboard != nil {
+		out = append(out, m.Storyboard.Path)
 	}
 	return out
 }

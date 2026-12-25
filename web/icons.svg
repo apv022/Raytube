@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<!-- RayTube's own icons, drawn to match the UI kit: 24x24 grid, 1.75 stroke, round caps. -->
+<symbol id="video" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M10.5 9.6v4.8a.5.5 0 0 0 .8.4l3.6-2.4a.5.5 0 0 0 0-.8l-3.6-2.4a.5.5 0 0 0-.8.4z"/></symbol>
+<symbol id="live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.25"/><path d="M8 16a5.6 5.6 0 0 1 0-8M16 8a5.6 5.6 0 0 1 0 8M5.2 18.8a9.6 9.6 0 0 1 0-13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/></symbol>
+<symbol id="broadcast" viewBox="0 0 24 24"><rect x="3.5" y="7" width="11.5" height="10" rx="2"/><path d="M15 11l5.5-3.2v8.4L15 13"/></symbol>
+<symbol id="comment" viewBox="0 0 24 24"><path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-7L7 20.5v-4H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z"/></symbol>
+<symbol id="share" viewBox="0 0 24 24"><path d="M13 5l7 6.5-7 6.5v-4c-4.5 0-7 1.2-9 4.5 0-5.500 3-9 9-9.500V5z"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4.500 9V4.500H9M15 4.500h4.500V9M19.500 15v4.500H15M9 19.500H4.500V15"/></symbol>
+<symbol id="shrink" viewBox="0 0 24 24"><path d="M9 4.500V9H4.500M19.500 9H15V4.500M15 19.500V15h4.500M4.500 15H9v4.500"/></symbol>
+<symbol id="theater" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="1.500"/></symbol>
+<symbol id="volume" viewBox="0 0 24 24"><path d="M4.500 9.500v5h3.500l4.500 4v-13L8 9.500H4.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path d="M4.500 9.500v5h3.500l4.500 4v-13L8 9.500H4.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
+<symbol id="captions" viewBox="0 0 24 24"><rect x="3.500" y="5.500" width="17" height="13" rx="2.500"/><path d="M10.500 10.700a1.900 1.900 0 1 0 0 2.600M17 10.700a1.900 1.900 0 1 0 0 2.600"/></symbol>
+<symbol id="pip" viewBox="0 0 24 24"><path d="M20.500 11V7A1.500 1.500 0 0 0 19 5.500H5A1.500 1.500 0 0 0 3.500 7v10A1.500 1.500 0 0 0 5 18.500h4.500"/><rect x="12.500" y="13.500" width="8" height="5.500" rx="1"/></symbol>
+<symbol id="flag" viewBox="0 0 24 24"><path d="M6 21V4.500M6 5c4-2 7 2 12 0v8.500c-5 2-8-2-12 0"/></symbol>
+<symbol id="server" viewBox="0 0 24 24"><rect x="4" y="4.500" width="16" height="6.500" rx="1.500"/><rect x="4" y="13" width="16" height="6.500" rx="1.500"/><path d="M7.500 7.750v.01M7.500 16.250v.01M11 7.750h5.500M11 16.250h5.500"/></symbol>
+<symbol id="node" viewBox="0 0 24 24"><circle cx="12" cy="5.500" r="2.250"/><circle cx="5.500" cy="17.500" r="2.250"/><circle cx="18.500" cy="17.500" r="2.250"/><path d="M10.900 7.500L6.600 15.500M13.100 7.500l4.300 8M7.750 17.500h8.500"/></symbol>
+<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c2.500 2.500 3.500 5.300 3.500 8.500s-1 6-3.500 8.500c-2.500-2.500-3.500-5.300-3.500-8.500s1-6 3.500-8.500z"/></symbol>
+<symbol id="bookmark" viewBox="0 0 24 24"><path d="M7 4.500h10a1 1 0 0 1 1 1V20l-6-4.200L6 20V5.500a1 1 0 0 1 1-1z"/></symbol>
+<symbol id="history" viewBox="0 0 24 24"><path d="M4.500 12a7.500 7.500 0 1 0 2.300-5.400L4.500 9M4.500 4.500V9H9M12 8v4.300l3 1.700"/></symbol>
+<symbol id="rss" viewBox="0 0 24 24"><circle cx="6.500" cy="17.500" r="1.250"/><path d="M5.500 11.500a7 7 0 0 1 7 7M5.500 5.500a13 13 0 0 1 13 13"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3A4 4 0 0 0 11 18.700l1-1"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 3.500l7 2.700v5.300c0 4.300-2.800 7.300-7 9-4.200-1.700-7-4.700-7-9V6.200l7-2.700zM9 12l2.200 2.200L15 10.300"/></symbol>
+<symbol id="thumb" viewBox="0 0 24 24"><path d="M8 11v8.500H5a1 1 0 0 1-1-1V12a1 1 0 0 1 1-1h3zM8 11l3.500-7a2 2 0 0 1 2 2v3.500h5a1.700 1.700 0 0 1 1.700 2l-1.100 6.500a1.700 1.700 0 0 1-1.700 1.500H8"/></symbol>
+<symbol id="scissors" viewBox="0 0 24 24"><circle cx="6.500" cy="7" r="2.500"/><circle cx="6.500" cy="17" r="2.500"/><path d="M8.700 8.300L20 16.500M8.700 15.700L20 7.500"/></symbol>
+<symbol id="chapters" viewBox="0 0 24 24"><path d="M4 6.500h3M4 12h3M4 17.500h3M10.500 6.500H20M10.500 12H20M10.500 17.500H20"/></symbol>
+<symbol id="back10" viewBox="0 0 24 24"><path d="M12 5.500a7.250 7.250 0 1 1-7 5.400M12 2.500l-3 3 3 3"/><path d="M9.300 11v4.500M12 12.300v1.900a1.300 1.300 0 0 0 2.600 0v-1.900a1.300 1.300 0 0 0-2.600 0z"/></symbol>
+<symbol id="forward10" viewBox="0 0 24 24"><path d="M12 5.500a7.250 7.250 0 1 0 7 5.400M12 2.500l3 3-3 3"/><path d="M9.300 11v4.500M12 12.300v1.900a1.300 1.300 0 0 0 2.600 0v-1.900a1.300 1.300 0 0 0-2.600 0z"/></symbol>
+<symbol id="code" viewBox="0 0 24 24"><path d="M8.500 7.500L4 12l4.500 4.500M15.500 7.500L20 12l-4.500 4.500M13.500 5l-3 14"/></symbol>
+</svg>

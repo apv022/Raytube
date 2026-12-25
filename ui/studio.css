@@ -1,30 +1,72 @@
-/* RayTube Studio: the creator's and operator's own pages, styled through the Sol kit's tokens. */
-.brand{display:flex;align-items:center;gap:8px;font-weight:600;padding:8px 12px}
-main{max-width:980px}
-main h1{margin:4px 0 12px}
-.stack>*+*{margin-top:12px}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.grow{flex:1;min-width:0}
-.muted{color:var(--label-2)}
-.mono{font-family:var(--font-mono);font-size:var(--fs-footnote);word-break:break-all}
-.field{display:flex;flex-direction:column;gap:4px;margin:8px 0}
-.field>span{font-size:var(--fs-footnote);color:var(--label-2)}
-.field input,.field select,.field textarea{width:100%;box-sizing:border-box}
-textarea{min-height:5em;font:inherit}
-.vrow{display:grid;grid-template-columns:120px 1fr auto;gap:12px;align-items:center;padding:10px 12px}
-.vrow img,.vrow .ph{width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:var(--surface-2)}
-.vrow .t{font-weight:600}
-.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:var(--fs-caption);background:var(--surface-2);color:var(--label-2)}
-.pill.ready,.pill.live{background:var(--green-subtle);color:var(--green)}
-.pill.failed,.pill.ended{background:var(--red-subtle);color:var(--red)}
-.pill.processing,.pill.queued,.pill.reconnecting,.pill.scheduled{background:var(--orange-subtle);color:var(--orange)}
-progress{width:100%}
-.secret{background:var(--surface-2);border-radius:var(--radius-control);padding:10px 12px}
-.preview{width:100%;max-width:640px;aspect-ratio:16/9;background:#000;border-radius:var(--radius-group)}
-.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px}
-.kv dt{color:var(--label-2)}
-.kv dd{margin:0}
-.bars{display:flex;align-items:flex-end;gap:1px;height:48px}
-.bars i{flex:1;background:var(--tint);min-height:1px;border-radius:1px 1px 0 0}
-.card{padding:14px 16px}
-@media (max-width:640px){.vrow{grid-template-columns:84px 1fr}.vrow img,.vrow .ph{width:84px}.vrow .act{grid-column:1/-1}}
+/* The Studio's own pieces; the viewer's stylesheet and the UI kit do the rest. */
+#main > .ui-stack > * { min-inline-size: 0; }
+.back { display: inline-flex; align-items: center; gap: .375rem; color: var(--ui-muted); text-decoration: none; font-weight: 600; font-size: .9375rem; min-block-size: 2.25rem; justify-self: start; align-self: start; }
+.back:hover { color: var(--ui-text); }
+.back .ui-icon { inline-size: 1.125rem; block-size: 1.125rem; }
+.tools { display: flex; gap: .75rem; max-inline-size: 40rem; }
+.tools .ui-select { max-inline-size: 14rem; }
+.grow { flex: 1; min-inline-size: 0; }
+.mono { font-family: ui-monospace, monospace; font-size: .9375rem; }
+.uploads { display: grid; gap: .75rem; }
+.uploads:not(:empty) { margin-block-end: 1.5rem; }
+.up { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem 1rem; align-items: center; padding: .875rem 1rem; }
+.up .ui-progress { grid-column: 1 / -1; grid-row: 2; }
+.up-text { display: grid; min-inline-size: 0; overflow-wrap: anywhere; }
+.v-top { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.v-top .player { max-block-size: 22rem; }
+.cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1.5rem 2.5rem; align-items: start; }
+.cols.two { grid-template-columns: 1fr 1fr; gap: 1rem; }
+.wide-form { max-inline-size: 68rem; }
+.ui-form fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.chapters { display: grid; gap: .5rem; }
+.chapter { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: .5rem; }
+.chapter.link { grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) auto; }
+.savebar { position: sticky; inset-block-end: calc(var(--ui-sticky-bottom, 0px) + .75rem); display: flex; justify-content: flex-end; pointer-events: none; }
+.savebar .ui-button { pointer-events: auto; box-shadow: 0 4px 18px #0003; }
+form[data-dirty] .savebar .ui-button::after { content: ""; inline-size: .5rem; block-size: .5rem; border-radius: 50%; background: #ff5a52; }
+.control { display: grid; gap: 1.5rem; align-items: start; }
+.control[data-chat] { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); }
+.stage-box { border-radius: 1rem; overflow: hidden; background: var(--rt-frame); min-block-size: 14rem; display: grid; align-items: center; }
+.preview { inline-size: 100%; display: block; aspect-ratio: 16 / 9; background: #000; }
+.bars-box { margin: 0; display: grid; gap: .5rem; }
+.bars-box strong { font-size: 1.375rem; }
+.bars { display: flex; align-items: flex-end; gap: 2px; block-size: 5rem; border-block-end: 1px solid var(--ui-border); }
+.bars i { flex: 1; block-size: max(3px, var(--h)); border-radius: 3px 3px 0 0; background: var(--ui-accent); }
+.bars i[data-zero] { background: var(--ui-border); block-size: 2px; }
+.bars i:hover { opacity: .7; }
+.steps { display: grid; gap: 1rem; }
+.step { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 1rem; }
+.step > .ui-stack { gap: .5rem; }
+.step-n { display: grid; place-items: center; inline-size: 2rem; block-size: 2rem; border-radius: 50%; background: var(--ui-accent-soft); color: var(--ui-accent); font-weight: 700; }
+.step[data-done] .step-n { background: var(--ui-success-soft); color: var(--ui-success); }
+.step h2, .ui-card > h2, .ui-card h3 { font-size: 1.125rem; }
+.comment.ui-card { display: grid; gap: .5rem; padding: 1rem; }
+blockquote { margin: 0; padding-inline-start: 1rem; border-inline-start: 3px solid var(--ui-border); }
+.ui-nav .ui-badge { margin-inline-start: auto; }
+.ui-tabbar a { position: relative; }
+.ui-tabbar .ui-badge { position: absolute; inset-block-start: .25rem; inset-inline-start: 54%; }
+.ui-check > span { display: grid; }
+code { overflow-wrap: anywhere; }
+.links li > span:not(.ui-status, .ui-actions) { flex: 1; min-inline-size: 0; }
+#main .ui-alert p + p { margin-block-start: .25rem; }
+#main .ui-disclosure { max-inline-size: 46rem; }
+@media (max-width: 60rem) {
+  .v-top, .cols, .control[data-chat] { grid-template-columns: minmax(0, 1fr); }
+  .control .chat { position: relative; inset: auto; block-size: 26rem; }
+}
+@media (max-width: 47.99rem) {
+  .v-top .player { max-block-size: none; }
+  .chapter.link { grid-template-columns: minmax(0, 1fr) auto; }
+  .chapter.link > :first-child { grid-column: 1 / -1; }
+  .tools { flex-wrap: wrap; }
+  .page-head .ui-actions { inline-size: 100%; }
+  #main { margin-block-start: 1rem; }
+}
+.ui-status { margin-inline-end: .375rem; }
+.ui-card > .ui-hint { margin: 0; }
+.ch-top { display: flex; align-items: center; gap: 1rem; }
+.ch-top h1 { overflow-wrap: anywhere; }
+@media (max-width: 47.99rem) { .ui-tabbar a { font-size: .75rem; letter-spacing: -.01em; } }
+/* The kit's default look paints over the arrow its forms.css draws on a select. */
+.ui-select:not([multiple]) { background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 1.15rem) 55%, calc(100% - .8rem) 55%; background-size: .35rem .35rem; background-repeat: no-repeat; text-overflow: ellipsis; }
+.ui-select:not([multiple]):dir(rtl) { background-position: 1.15rem 55%, .8rem 55%; }

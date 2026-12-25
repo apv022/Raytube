@@ -18,20 +18,20 @@ func TestSolWatchLauncher(t *testing.T) {
 		code          int
 		want, absent  string
 	}{
-		{true, true, "/", 200, `href="/studio"`, "Following and mirrors"},
-		{true, false, "/", 403, "", "Search videos"},
-		{true, true, "/studio", 200, "Following and mirrors", "Search videos"},
-		{true, false, "/studio", 403, "", "Following and mirrors"},
-		{true, true, "/api/home", 200, "", "Following and mirrors"},
-		{true, true, "/watch-later", 200, `data-sol-watch`, "Following and mirrors"},
-		{true, true, "/playlists", 200, `data-sol-watch`, "Following and mirrors"},
-		{true, false, "/playlists", 403, "", "Search videos"},
-		{false, false, "/playlists", 200, "Search videos", `data-sol-watch`},
-		{true, false, "/watch-later", 403, "", "Search videos"},
-		{false, false, "/watch-later", 200, "Search videos", `data-sol-watch`},
-		{true, true, "/w/sample/video", 200, "Search videos", "Following and mirrors"},
-		{false, false, "/", 200, "Search videos", `href="/studio"`},
-		{false, false, "/studio", 404, "", "Following and mirrors"},
+		{true, true, "/", 200, `href="/studio"`, "RayTube Studio</title>"},
+		{true, false, "/", 403, "", "Search, or paste a RayTube link"},
+		{true, true, "/studio", 200, "RayTube Studio</title>", "Search, or paste a RayTube link"},
+		{true, false, "/studio", 403, "", "RayTube Studio</title>"},
+		{true, true, "/api/home", 200, "", "RayTube Studio</title>"},
+		{true, true, "/watch-later", 200, `data-sol-watch`, "RayTube Studio</title>"},
+		{true, true, "/playlists", 200, `data-sol-watch`, "RayTube Studio</title>"},
+		{true, false, "/playlists", 403, "", "Search, or paste a RayTube link"},
+		{false, false, "/playlists", 200, "Search, or paste a RayTube link", `data-sol-watch`},
+		{true, false, "/watch-later", 403, "", "Search, or paste a RayTube link"},
+		{false, false, "/watch-later", 200, "Search, or paste a RayTube link", `data-sol-watch`},
+		{true, true, "/w/sample/video", 200, "Search, or paste a RayTube link", "RayTube Studio</title>"},
+		{false, false, "/", 200, "Search, or paste a RayTube link", `href="/studio"`},
+		{false, false, "/studio", 404, "", "RayTube Studio</title>"},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest(http.MethodGet, c.path, nil)

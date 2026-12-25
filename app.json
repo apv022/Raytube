@@ -62,7 +62,7 @@
   },
   {
    "name": "raytube.channel.update",
-   "description": "Change a channel's handle, name, description, extra endpoints (mirror URLs viewers can fail over to) or opt in to index federation.",
+   "description": "Change a channel's handle, name, description, support text, links, default comment policy, blocked words, extra endpoints (mirror URLs viewers can fail over to) or opt in to index federation.",
    "input": {
     "type": "object",
     "required": [
@@ -89,6 +89,42 @@
      },
      "index": {
       "type": "boolean"
+     },
+     "support": {
+      "type": "string"
+     },
+     "links": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "label",
+        "url"
+       ],
+       "properties": {
+        "label": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "comments": {
+      "type": "string",
+      "enum": [
+       "",
+       "registered",
+       "held",
+       "off"
+      ]
+     },
+     "blocked_words": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
      }
     }
    },
@@ -210,6 +246,39 @@
      },
      "publish_at": {
       "type": "string"
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "category": {
+      "type": "string"
+     },
+     "language": {
+      "type": "string"
+     },
+     "licence": {
+      "type": "string"
+     },
+     "sensitive": {
+      "type": "string"
+     },
+     "no_download": {
+      "type": "boolean"
+     },
+     "comments": {
+      "type": "string",
+      "enum": [
+       "",
+       "registered",
+       "held",
+       "off"
+      ]
+     },
+     "pinned": {
+      "type": "boolean"
      }
     }
    },
@@ -218,7 +287,7 @@
   },
   {
    "name": "raytube.video.update",
-   "description": "Change a video's title, description, visibility or scheduled publication (clear_schedule publishes it now).",
+   "description": "Change a video: title, description, visibility, schedule (clear_schedule publishes it now), tags, category, language, licence, content warning (sensitive), chapters, comment policy, whether to offer a download, and pinned (mirrors keep it first).",
    "input": {
     "type": "object",
     "required": [
@@ -246,6 +315,57 @@
       "type": "string"
      },
      "clear_schedule": {
+      "type": "boolean"
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "category": {
+      "type": "string"
+     },
+     "language": {
+      "type": "string"
+     },
+     "licence": {
+      "type": "string"
+     },
+     "sensitive": {
+      "type": "string"
+     },
+     "no_download": {
+      "type": "boolean"
+     },
+     "comments": {
+      "type": "string",
+      "enum": [
+       "",
+       "registered",
+       "held",
+       "off"
+      ]
+     },
+     "chapters": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "at",
+        "title"
+       ],
+       "properties": {
+        "at": {
+         "type": "number"
+        },
+        "title": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "pinned": {
       "type": "boolean"
      }
     }
@@ -345,7 +465,7 @@
   },
   {
    "name": "raytube.follow",
-   "description": "Follow a channel on another node (http://node/c/<id> or <id>@http://node); with mirror, keep verified copies of its public videos (up to max_bytes) and serve them if the origin goes down.",
+   "description": "Follow a channel on another node (any link to it, http://node/c/<id>, or <id>@http://node); with mirror, keep verified copies of its public videos (up to max_bytes) and serve them if the origin goes down; with offer, tell the creator's node about the copies.",
    "input": {
     "type": "object",
     "required": [
@@ -360,6 +480,9 @@
      },
      "max_bytes": {
       "type": "integer"
+     },
+     "offer": {
+      "type": "boolean"
      }
     }
    },
@@ -733,7 +856,7 @@
   },
   {
    "name": "raytube.settings.update",
-   "description": "Change node settings: node_name, public_listen (loopback address of the public listener, empty turns it off), public_url, quotas, max_upload_bytes, max_renditions, job_threads, job_timeout_minutes, index peers, serve_index, mirror_max_bytes, guest_chat, live_ingest, rtmp_listen.",
+   "description": "Change node settings: node_name, about, public_listen (loopback address of the public listener, empty turns it off), public_url, quotas, max_upload_bytes, max_renditions, job_threads, job_timeout_minutes, keep_originals, uplink_mbps, tor_socks, index_peers, serve_index, share_peers, no_embeds, blocked_words, mirror_max_bytes, guest_chat, live_ingest, rtmp_listen.",
    "input": {
     "type": "object",
     "properties": {
@@ -784,6 +907,33 @@
      },
      "rtmp_listen": {
       "type": "string"
+     },
+     "keep_originals": {
+      "type": "boolean"
+     },
+     "uplink_mbps": {
+      "type": "number"
+     },
+     "tor_socks": {
+      "type": "string"
+     },
+     "share_peers": {
+      "type": "boolean"
+     },
+     "no_embeds": {
+      "type": "boolean"
+     },
+     "blocked_words": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "about": {
+      "type": "string"
+     },
+     "setup_done": {
+      "type": "boolean"
      }
     }
    },
@@ -795,6 +945,639 @@
    "description": "Publish the public listener as a Tor onion through Sol (asks you to approve in Sol's Inbox), or report its address once Tor has it, and use it as the public URL.",
    "input": {
     "type": "object"
+   },
+   "effect": "write",
+   "approval": "always"
+  },
+  {
+   "name": "raytube.video.trim",
+   "description": "Keep only start to end (seconds) of a video. The current version plays until the new one is ready.",
+   "input": {
+    "type": "object",
+    "required": [
+     "video",
+     "start",
+     "end"
+    ],
+    "properties": {
+     "video": {
+      "type": "string"
+     },
+     "start": {
+      "type": "number"
+     },
+     "end": {
+      "type": "number"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.video.thumbnail",
+   "description": "Use the frame at a time (seconds) as the video's thumbnail.",
+   "input": {
+    "type": "object",
+    "required": [
+     "video",
+     "at"
+    ],
+    "properties": {
+     "video": {
+      "type": "string"
+     },
+     "at": {
+      "type": "number"
+     }
+    }
+   },
+   "effect": "write"
+  },
+  {
+   "name": "raytube.video.import_url",
+   "description": "Import from a web address you have the rights to: a direct link to a video file, a PeerTube video, or a whole PeerTube channel (title, description, tags, chapters and captions come along). Private until you publish.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "url"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "visibility": {
+      "type": "string",
+      "enum": [
+       "public",
+       "unlisted",
+       "private"
+      ]
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "category": {
+      "type": "string"
+     },
+     "language": {
+      "type": "string"
+     },
+     "licence": {
+      "type": "string"
+     },
+     "sensitive": {
+      "type": "string"
+     },
+     "no_download": {
+      "type": "boolean"
+     },
+     "comments": {
+      "type": "string",
+      "enum": [
+       "",
+       "registered",
+       "held",
+       "off"
+      ]
+     },
+     "chapters": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "at",
+        "title"
+       ],
+       "properties": {
+        "at": {
+         "type": "number"
+        },
+        "title": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "pinned": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.playlist.save",
+   "description": "Make a playlist of a channel's videos, or replace the one with this id. The order given is the order shown.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "title",
+     "videos"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "videos": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "hidden": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.playlist.delete",
+   "description": "Delete a channel's playlist. Its videos stay.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "id"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.channel.remove_art",
+   "description": "Remove a channel's avatar or banner.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "kind"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "avatar",
+       "banner"
+      ]
+     }
+    }
+   },
+   "effect": "destructive"
+  },
+  {
+   "name": "raytube.channel.delete",
+   "description": "Delete a channel and all its videos for good, and tell followers and mirrors it closed. handle must match. With moved, the channel lives on another node now: only this copy goes and nothing is announced.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "handle"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "handle": {
+      "type": "string"
+     },
+     "moved": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "always"
+  },
+  {
+   "name": "raytube.channel.availability",
+   "description": "Check every address a channel's catalog names: does it answer, is it current, and does it have the newest videos.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "read",
+   "columns": [
+    "endpoint",
+    "ok",
+    "behind",
+    "videos",
+    "error"
+   ]
+  },
+  {
+   "name": "raytube.mirror.answer",
+   "description": "Accept a node's offer to mirror a channel (it is checked, then listed in the signed catalog so players can use it), or dismiss it.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel",
+     "endpoint",
+     "accept"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "endpoint": {
+      "type": "string"
+     },
+     "accept": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.mirror.check",
+   "description": "Re-read every copy kept of a channel, replace damaged ones and fetch missing ones.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write"
+  },
+  {
+   "name": "raytube.discover",
+   "description": "Ask another node what it has: its public channels and, if it shares them, the nodes it follows.",
+   "input": {
+    "type": "object",
+    "required": [
+     "url"
+    ],
+    "properties": {
+     "url": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "read"
+  },
+  {
+   "name": "raytube.nodes",
+   "description": "Nodes followed as a whole.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "read",
+   "columns": [
+    "name",
+    "url",
+    "mirror",
+    "last_error"
+   ]
+  },
+  {
+   "name": "raytube.node.follow",
+   "description": "Follow every public channel of a node, new ones included; with mirror, keep verified copies too.",
+   "input": {
+    "type": "object",
+    "required": [
+     "url"
+    ],
+    "properties": {
+     "url": {
+      "type": "string"
+     },
+     "mirror": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.node.unfollow",
+   "description": "Stop following a node, and the channels followed because of it unless keep_channels.",
+   "input": {
+    "type": "object",
+    "required": [
+     "url"
+    ],
+    "properties": {
+     "url": {
+      "type": "string"
+     },
+     "keep_channels": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.comments",
+   "description": "Comments on this node's videos, newest first; held lists only those waiting for approval.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "video": {
+      "type": "string"
+     },
+     "held": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "read",
+   "columns": [
+    "title",
+    "handle",
+    "text",
+    "held",
+    "seq"
+   ]
+  },
+  {
+   "name": "raytube.comment.reply",
+   "description": "Comment or reply under a video as its channel.",
+   "input": {
+    "type": "object",
+    "required": [
+     "video",
+     "text"
+    ],
+    "properties": {
+     "video": {
+      "type": "string"
+     },
+     "parent": {
+      "type": "integer"
+     },
+     "text": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.comment.moderate",
+   "description": "Approve, delete, pin or unpin a comment.",
+   "input": {
+    "type": "object",
+    "required": [
+     "video",
+     "seq",
+     "do"
+    ],
+    "properties": {
+     "video": {
+      "type": "string"
+     },
+     "seq": {
+      "type": "integer"
+     },
+     "do": {
+      "type": "string",
+      "enum": [
+       "approve",
+       "delete",
+       "pin",
+       "unpin"
+      ]
+     }
+    }
+   },
+   "effect": "destructive"
+  },
+  {
+   "name": "raytube.reports",
+   "description": "What viewers reported on this node (state open, resolved or dismissed).",
+   "input": {
+    "type": "object",
+    "properties": {
+     "state": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "read",
+   "columns": [
+    "kind",
+    "title",
+    "reason",
+    "state",
+    "id"
+   ]
+  },
+  {
+   "name": "raytube.report.close",
+   "description": "Mark a report resolved or dismissed, with a note for yourself, or open it again.",
+   "input": {
+    "type": "object",
+    "required": [
+     "id",
+     "state"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "resolved",
+       "dismissed",
+       "open"
+      ]
+     },
+     "answer": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write"
+  },
+  {
+   "name": "raytube.block",
+   "description": "Block a channel on this node: it is no longer listed, fetched, mirrored or served. unblock allows it again.",
+   "input": {
+    "type": "object",
+    "required": [
+     "channel"
+    ],
+    "properties": {
+     "channel": {
+      "type": "string"
+     },
+     "unblock": {
+      "type": "boolean"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.audit",
+   "description": "Who did what: moderation, access and settings changes, newest first.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "read",
+   "columns": [
+    "at",
+    "action",
+    "by"
+   ]
+  },
+  {
+   "name": "raytube.backups",
+   "description": "Backups kept on this node.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "read",
+   "columns": [
+    "name",
+    "size",
+    "at",
+    "sealed"
+   ]
+  },
+  {
+   "name": "raytube.backup",
+   "description": "Write a backup of the whole node (settings, channel keys, comments, media; not copies of others' channels). passphrase seals it. path puts it elsewhere, for example on another disk.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "passphrase": {
+      "type": "string"
+     },
+     "path": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "always"
+  },
+  {
+   "name": "raytube.backup.delete",
+   "description": "Delete a backup kept on this node.",
+   "input": {
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "destructive",
+   "approval": "agents"
+  },
+  {
+   "name": "raytube.restore",
+   "description": "Restore a backup into this node, which must not have channels yet.",
+   "input": {
+    "type": "object",
+    "required": [
+     "path"
+    ],
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "passphrase": {
+      "type": "string"
+     }
+    }
+   },
+   "effect": "write",
+   "approval": "always"
+  },
+  {
+   "name": "raytube.devices",
+   "description": "Your devices, and which of them may use the Studio.",
+   "input": {
+    "type": "object"
+   },
+   "effect": "read",
+   "columns": [
+    "name",
+    "this",
+    "edits"
+   ]
+  },
+  {
+   "name": "raytube.device.allow",
+   "description": "Let one of your other devices use the Studio, or with remove stop it. Any of your devices can always watch.",
+   "input": {
+    "type": "object",
+    "required": [
+     "device"
+    ],
+    "properties": {
+     "device": {
+      "type": "string"
+     },
+     "remove": {
+      "type": "boolean"
+     }
+    }
    },
    "effect": "write",
    "approval": "always"

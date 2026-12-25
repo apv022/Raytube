@@ -1,4 +1,4 @@
-github.com/apv022/sol v0.3.2 h1:B24koQwIVhpW4GEMk7zOsQx+rhZneLW501MniN8n5F4=
-github.com/apv022/sol v0.3.2/go.mod h1:qe/q9L39Kd59hetjCmBx/FozMSQVBFZQQLxW1JimoEA=
 github.com/apv022/sol v0.3.14-0.20261219023659-c5692bc6e2e8 h1:P2lBfT/PMJI7ktikCc6lQWBXaHzrGdUn0d5f3BI1Kqs=
 github.com/apv022/sol v0.3.14-0.20261219023659-c5692bc6e2e8/go.mod h1:iPJXNBQZc0uRrio0HkeBWiTcjApjiXPSUgkyJaE0hhI=
+github.com/apv022/ui-kit v0.0.0-20261225172619-2571d567287c h1:qA/p/aarLY4aQKOKM9Iny9Vs0/N/8Ay6JnXzuAMMsGU=
+github.com/apv022/ui-kit v0.0.0-20261225172619-2571d567287c/go.mod h1:hak1RJ/b6cWGvedhC2nBdeV5MrIScX+dIcTQdBreaK8=

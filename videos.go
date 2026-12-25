@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,8 @@ type NewVideo struct {
 	Description string     `json:"description"`
 	Visibility  string     `json:"visibility"`
 	PublishAt   *time.Time `json:"publish_at"`
+	Source      string     `json:"-"`
+	Details
 }
 
 func validVisibility(v string) bool { return v == Public || v == Unlisted || v == Private }
@@ -35,8 +38,8 @@ func (a *App) usageLocked(channel string) int64 {
 	var n int64
 	for _, v := range a.st.Videos {
 		if channel == "" || v.Channel == channel {
-			n += v.Bytes
-			if v.Status == StatusQueued || v.Status == StatusProcessing {
+			n += v.Bytes + v.OrigBytes
+			if v.Status == StatusQueued || v.Status == StatusProcessing || v.Working != "" {
 				n += v.SrcBytes
 			}
 		}
@@ -60,32 +63,51 @@ func (a *App) roomLocked(channel string) int64 {
 	if n := s.NodeQuota - a.usageLocked(""); n < room {
 		room = n
 	}
+	// Processing needs working space too: never take the last gigabyte of the disk.
+	if f := diskFree(a.cfg.Data); f >= 0 && f-diskReserve < room {
+		room = f - diskReserve
+	}
 	if room < 0 {
 		room = 0
 	}
 	return room
 }
 
-// Upload stores an original video read from r (at most the upload and quota limits) in
-// quarantine and queues it for processing. The upload's own name is never used on disk.
-func (a *App) Upload(nv NewVideo, r io.Reader) (*Video, error) {
+// diskReserve is the free space uploads and mirrors leave alone.
+const diskReserve = 1 << 30
+
+// checkNew validates what comes with an upload before any byte of it is stored.
+func (a *App) checkNew(nv *NewVideo) error {
 	if nv.Visibility == "" {
 		nv.Visibility = Private
 	}
 	if !validVisibility(nv.Visibility) {
-		return nil, errf("bad_request", "visibility must be public, unlisted or private")
+		return errf("bad_request", "visibility must be public, unlisted or private")
 	}
 	if err := checkText(nv.Title, 1, 120, "title"); err != nil {
-		return nil, err
+		return err
 	}
 	if err := checkText(nv.Description, 0, 5000, "description"); err != nil {
+		return err
+	}
+	if err := nv.Details.apply(&Video{}); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c := a.st.Channels[nv.Channel]; c == nil || c.Closed {
+		return errf("not_found", "no such channel")
+	}
+	return nil
+}
+
+// Upload stores an original video read from r (at most the upload and quota limits) in
+// quarantine and queues it for processing. The upload's own name is never used on disk.
+func (a *App) Upload(nv NewVideo, r io.Reader) (*Video, error) {
+	if err := a.checkNew(&nv); err != nil {
 		return nil, err
 	}
 	a.mu.Lock()
-	if a.st.Channels[nv.Channel] == nil {
-		a.mu.Unlock()
-		return nil, errf("not_found", "no such channel")
-	}
 	limit := min(a.st.Settings.MaxUpload, a.roomLocked(nv.Channel))
 	a.mu.Unlock()
 	if limit <= 0 {
@@ -126,7 +148,10 @@ func (a *App) queueVideo(id string, nv NewVideo, size int64, kind string) (*Vide
 	defer a.mu.Unlock()
 	v := &Video{ID: id, Channel: nv.Channel, Title: strings.TrimSpace(nv.Title), Description: nv.Description,
 		Visibility: nv.Visibility, Status: StatusQueued, Kind: kind, Created: a.now().UTC(), SrcBytes: size,
-		Captions: []Caption{}}
+		Captions: []Caption{}, Source: nv.Source}
+	if err := nv.Details.apply(v); err != nil {
+		return nil, err
+	}
 	if nv.PublishAt != nil && nv.PublishAt.After(a.now()) {
 		t := nv.PublishAt.UTC()
 		v.PublishAt = &t
@@ -137,7 +162,8 @@ func (a *App) queueVideo(id string, nv NewVideo, size int64, kind string) (*Vide
 	a.studioEvent("video", v)
 	a.kick()
 	a.logf("video %s queued (%s)", id, humanBytes(size))
-	return v, nil
+	out := *v
+	return &out, nil
 }
 
 // ImportFile queues a local file (CLI and agents; owner only) as an upload.
@@ -195,7 +221,9 @@ func (a *App) nextJob() *Job {
 			j.Started = a.now().UTC()
 			j.Attempts++
 			if v := a.st.Videos[j.Video]; v != nil {
-				v.Status = StatusProcessing
+				if v.ManifestSHA == "" { // otherwise the finished version keeps playing meanwhile
+					v.Status = StatusProcessing
+				}
 				v.Progress = 0
 			}
 			a.save()
@@ -226,12 +254,18 @@ func (a *App) runJob(j *Job) {
 		a.finishJob(j, errors.New("video deleted"))
 		return
 	}
-	err := a.transcode(&vc, lim, maxR, j)
+	var err error
+	if j.Kind == "fetch" {
+		err = a.fetchImport(&vc, j)
+	}
+	if err == nil {
+		err = a.transcode(&vc, lim, maxR, j)
+	}
 	if a.ctx.Err() != nil {
 		// Stopping: leave the job queued so it runs again after a restart.
 		a.mu.Lock()
 		j.State, j.Step = "queued", "interrupted"
-		if v := a.st.Videos[j.Video]; v != nil {
+		if v := a.st.Videos[j.Video]; v != nil && v.ManifestSHA == "" {
 			v.Status = StatusQueued
 		}
 		a.save()
@@ -249,7 +283,13 @@ func (a *App) finishJob(j *Job, err error) {
 	if err != nil {
 		j.State, j.Error = "failed", err.Error()
 		if v != nil {
-			v.Status, v.Error = StatusFailed, err.Error()
+			if v.ManifestSHA == "" {
+				v.Status, v.Error = StatusFailed, err.Error()
+			} else { // the version people watch is untouched
+				v.Error = v.Working + " failed: " + err.Error()
+				os.Remove(a.srcPath(v.ID))
+			}
+			v.Working = ""
 			a.studioEvent("video", v)
 		}
 		a.logf("job %s failed: %v", j.ID, err)
@@ -287,8 +327,21 @@ func (a *App) setStep(j *Job, step string, frac float64) {
 func (a *App) transcode(v *Video, lim media.Limits, maxR int, j *Job) error {
 	ctx := a.ctx
 	src := a.srcPath(v.ID)
+	fromOrig := false
+	if j.Kind == "trim" {
+		if _, err := os.Stat(a.origPath(v.ID)); err == nil {
+			src, fromOrig = a.origPath(v.ID), true
+		} else if err := a.joinRendition(v, src); err != nil {
+			return err
+		}
+	}
 	if _, err := os.Stat(src); err != nil {
 		return errors.New("original is missing")
+	}
+	// A new version gets new file names: browsers and mirrors may keep the old ones for good.
+	suffix := ""
+	if v.ManifestSHA != "" {
+		suffix = "-" + randHex(3)
 	}
 	a.setStep(j, "probing", 0)
 	plim := lim
@@ -296,6 +349,15 @@ func (a *App) transcode(v *Video, lim media.Limits, maxR int, j *Job) error {
 	p, err := a.tools.ProbeFile(ctx, src, plim)
 	if err != nil {
 		return err
+	}
+	cutAt := 0.0
+	if j.Kind == "trim" {
+		if fromOrig {
+			cutAt = v.CutStart
+		}
+		if p, err = p.Cut(cutAt+j.Start, cutAt+j.End); err != nil {
+			return err
+		}
 	}
 	heights := media.PlanRenditions(p.Height, maxR)
 	dir := a.path("media", v.Channel)
@@ -308,24 +370,25 @@ func (a *App) transcode(v *Video, lim media.Limits, maxR int, j *Job) error {
 		return err
 	}
 	defer os.RemoveAll(work)
-	steps := float64(len(heights) + 2)
+	steps := float64(len(heights) + 3)
 	var outs []media.Output
 	for i, h := range heights {
 		base := float64(i) / steps
-		o, err := a.tools.Transcode(ctx, src, p, work, h, lim, func(f float64) { a.setStep(j, fmt.Sprintf("%dp", h), base+f/steps) })
+		o, err := a.tools.Transcode(ctx, src, p, work, h, suffix, lim, func(f float64) { a.setStep(j, fmt.Sprintf("%dp", h), base+f/steps) })
 		if err != nil {
 			return err
 		}
 		outs = append(outs, o)
 	}
 	low := heights[len(heights)-1]
+	mp4 := "video" + suffix + ".mp4"
 	a.setStep(j, "mp4", float64(len(heights))/steps)
-	if err := a.tools.MP4(ctx, src, p, filepath.Join(work, "video.mp4"), low, lim, func(f float64) {
+	if err := a.tools.MP4(ctx, src, p, filepath.Join(work, mp4), low, lim, func(f float64) {
 		a.setStep(j, "mp4", (float64(len(heights))+f)/steps)
 	}); err != nil {
 		return err
 	}
-	a.setStep(j, "thumbnail", (steps-1)/steps)
+	a.setStep(j, "thumbnail", (steps-2)/steps)
 	custom := a.path("upload", v.ID+".thumb.jpg")
 	if _, err := os.Stat(custom); err == nil {
 		if err := copyFile(custom, filepath.Join(work, "thumb.jpg")); err != nil {
@@ -334,8 +397,30 @@ func (a *App) transcode(v *Video, lim media.Limits, maxR int, j *Job) error {
 	} else if err := a.tools.Thumbnail(ctx, src, p, min(p.Duration*0.2, 3), filepath.Join(work, "thumb.jpg"), lim); err != nil {
 		return err
 	}
+	a.setStep(j, "preview frames", (steps-1)/steps)
+	board := "board" + suffix + ".jpg"
+	sheet, err := a.tools.Storyboard(ctx, filepath.Join(work, mp4), p, filepath.Join(work, board), lim)
+	if err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		a.logf("video %s: no seek preview: %v", v.ID, err) // nice to have, never a reason to fail
+		os.Remove(filepath.Join(work, board))
+	}
+	captions := map[string][]byte{} // rewritten by a trim
 	for _, c := range v.Captions {
-		if err := copyFile(a.captionSrc(v.ID, c.Lang), filepath.Join(work, "cap-"+c.Lang+".vtt")); err != nil {
+		raw, err := os.ReadFile(a.captionSrc(v.ID, c.Lang))
+		if err != nil {
+			return err
+		}
+		if j.Kind == "trim" {
+			cues, err := media.ParseCaptions(raw)
+			if err == nil {
+				raw = media.WriteVTT(media.CutCues(cues, j.Start, j.End))
+			}
+			captions[c.Lang] = raw
+		}
+		if err := os.WriteFile(filepath.Join(work, "cap-"+c.Lang+".vtt"), raw, 0o644); err != nil {
 			return err
 		}
 	}
@@ -343,7 +428,10 @@ func (a *App) transcode(v *Video, lim media.Limits, maxR int, j *Job) error {
 		return err
 	}
 	m := catalog.Manifest{Type: "raytube.video", V: 1, Channel: v.Channel, Video: v.ID, Duration: p.Duration,
-		Width: p.Width, Height: p.Height, Master: "master.m3u8", MP4: "video.mp4", Thumbnail: "thumb.jpg"}
+		Width: p.Width, Height: p.Height, Master: "master.m3u8", MP4: mp4, Thumbnail: "thumb.jpg"}
+	if sheet.Count > 0 && fileSize(filepath.Join(work, board)) > 0 {
+		m.Storyboard = &catalog.Storyboard{Path: board, Interval: sheet.Interval, Count: sheet.Count, Cols: sheet.Cols, Width: sheet.Width, Height: sheet.Height}
+	}
 	for _, o := range outs {
 		m.Renditions = append(m.Renditions, catalog.Rendition{Height: o.Height, Width: o.Width, Bandwidth: o.Bandwidth, Playlist: o.Playlist})
 	}
@@ -362,10 +450,35 @@ func (a *App) transcode(v *Video, lim media.Limits, maxR int, j *Job) error {
 	if err := os.Rename(work, final); err != nil {
 		return err
 	}
-	cur.Status, cur.Error, cur.Progress = StatusReady, "", 1
+	cur.Status, cur.Error, cur.Progress, cur.Working = StatusReady, "", 1, ""
 	cur.ManifestSHA, cur.Bytes = sha, size
 	cur.Duration, cur.Width, cur.Height = p.Duration, p.Width, p.Height
-	os.Remove(src)
+	switch j.Kind {
+	case "trim":
+		cur.CutStart = 0
+		if fromOrig {
+			cur.CutStart = cutAt + j.Start
+		} else {
+			os.Remove(src)
+		}
+		cur.Chapters = cutChapters(cur.Chapters, j.Start, j.End)
+		for lang, raw := range captions {
+			_ = writeAtomic(a.captionSrc(v.ID, lang), raw, 0o600)
+		}
+	default:
+		os.Remove(a.origPath(v.ID))
+		cur.OrigBytes, cur.CutStart = 0, 0
+		if a.st.Settings.KeepOriginals {
+			if n := fileSize(src); os.Rename(src, a.origPath(v.ID)) == nil {
+				cur.OrigBytes = n
+			}
+		} else {
+			os.Remove(src)
+		}
+		if j.Kind == "replace" { // chapters past the end of a shorter version would be refused
+			cur.Chapters = cutChapters(cur.Chapters, 0, p.Duration)
+		}
+	}
 	// Captions or a thumbnail added while it was processing are folded in here; this also
 	// signs the new catalog.
 	if err := a.refreshFilesLocked(cur); err != nil {
@@ -469,15 +582,21 @@ type VideoPatch struct {
 	Visibility    *string    `json:"visibility"`
 	PublishAt     *time.Time `json:"publish_at"`
 	ClearSchedule bool       `json:"clear_schedule"`
+	Details
 }
 
 // UpdateVideo applies p, and re-signs the catalog when what is public changed.
 func (a *App) UpdateVideo(id string, p VideoPatch) (*Video, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	v := a.st.Videos[id]
-	if v == nil {
+	stored := a.st.Videos[id]
+	if stored == nil {
 		return nil, errf("not_found", "no such video")
+	}
+	cp := *stored // a refused field leaves the video as it was
+	v := &cp
+	if err := p.Details.apply(v); err != nil {
+		return nil, err
 	}
 	if p.Title != nil {
 		if err := checkText(*p.Title, 1, 120, "title"); err != nil {
@@ -506,18 +625,19 @@ func (a *App) UpdateVideo(id string, p VideoPatch) (*Video, error) {
 		t := p.PublishAt.UTC()
 		v.PublishAt = &t
 	}
+	*stored = cp
 	if err := a.republishLocked(v.Channel); err != nil {
 		return nil, err
 	}
 	a.scheduleLocked()
 	a.save()
-	a.studioEvent("video", v)
-	return v, nil
+	a.studioEvent("video", stored)
+	out := *stored
+	return &out, nil
 }
 
 // tombstoneLocked records that a once-announced video was withdrawn, so mirrors and indexes
-// drop it. A video made public again later gets a new announcement under the same id only if
-// the creator republishes it; the withdrawal stays listed until then.
+// drop it. Making the video public again announces it anew and takes the withdrawal back.
 func (a *App) tombstoneLocked(v *Video) {
 	c := a.st.Channels[v.Channel]
 	if c == nil {
@@ -547,22 +667,29 @@ func (a *App) DeleteVideo(id string) error {
 		a.tombstoneLocked(v)
 	}
 	delete(a.st.Videos, id)
-	for _, j := range a.st.Jobs {
-		if j.Video == id && j.State == "queued" {
-			j.State, j.Error = "failed", "deleted"
+	a.dropJobsLocked(id)
+	os.RemoveAll(a.path("media", v.Channel, id))
+	a.comments.drop(id)
+	for _, c := range a.st.Channels {
+		for _, p := range c.Playlists {
+			p.Videos = slices.DeleteFunc(p.Videos, func(x string) bool { return x == id })
 		}
 	}
-	os.RemoveAll(a.path("media", v.Channel, id))
-	matches, _ := filepath.Glob(a.path("upload", id+".*"))
-	for _, m := range matches {
-		os.Remove(m)
-	}
+	a.removeUploads(id)
 	if err := a.republishLocked(v.Channel); err != nil {
 		return err
 	}
 	a.save()
 	a.studioEvent("deleted", map[string]string{"id": id})
 	return nil
+}
+
+// removeUploads deletes everything kept in quarantine for a video.
+func (a *App) removeUploads(id string) {
+	matches, _ := filepath.Glob(a.path("upload", id+".*"))
+	for _, m := range matches {
+		os.Remove(m)
+	}
 }
 
 // RetryVideo queues a failed video again (its original must still be there).
@@ -573,11 +700,15 @@ func (a *App) RetryVideo(id string) error {
 	if v == nil || v.Status != StatusFailed {
 		return errf("bad_request", "only a failed video can be retried")
 	}
+	j := &Job{ID: randHex(8), Kind: "transcode", Video: id, State: "queued", Created: a.now().UTC()}
 	if _, err := os.Stat(a.srcPath(id)); err != nil {
-		return errf("bad_request", "the original is gone; upload it again")
+		if v.Source == "" {
+			return errf("bad_request", "the original is gone; upload it again")
+		}
+		j.Kind, j.URL = "fetch", v.Source
 	}
 	v.Status, v.Error = StatusQueued, ""
-	a.st.Jobs = append(a.st.Jobs, &Job{ID: randHex(8), Kind: "transcode", Video: id, State: "queued", Created: a.now().UTC()})
+	a.st.Jobs = append(a.st.Jobs, j)
 	a.save()
 	a.kick()
 	return nil
@@ -622,7 +753,9 @@ func (a *App) SetCaption(id, lang, label string, raw []byte) (*Video, error) {
 		}
 		v.Captions = append(v.Captions, Caption{Lang: lang, Label: label})
 	}
-	return v, a.refreshFilesLocked(v)
+	err = a.refreshFilesLocked(v)
+	out := *v
+	return &out, err
 }
 
 // RemoveCaption drops a caption track.

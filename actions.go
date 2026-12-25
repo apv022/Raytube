@@ -4,9 +4,11 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,18 +24,29 @@ var ManifestJSON []byte
 // moderationActions may also be called by a channel's moderators (Sol people the creator
 // named), from their own Sol. Every other action is for the owner's own devices and agents.
 var moderationActions = map[string]bool{"raytube.chat.history": true, "raytube.chat.delete": true,
-	"raytube.chat.mute": true, "raytube.chat.ban": true, "raytube.streams": true}
+	"raytube.chat.mute": true, "raytube.chat.ban": true, "raytube.streams": true, "raytube.comments": true, "raytube.comment.moderate": true}
 
 func (a *App) registerActions(act *sol.Actions) {
+	ok := map[string]bool{"ok": true}
 	h := func(name string, f sol.ActionFunc) {
 		act.Handle(name, func(ctx context.Context, c sol.Call) (any, error) {
 			if !c.Caller.Self && !(moderationActions[name] && c.Caller.Person != "") {
 				return nil, sol.Errorf("forbidden", "only your own devices and agents can use RayTube's studio")
 			}
+			// Another device of the owner may use the Studio only once it is allowed. Without a
+			// device the call is this machine's own (the CLI, or an agent running here).
+			if c.Caller.Self && c.Caller.Device != "" && !a.trustedDevice(c.Caller.Device) {
+				a.noteAsker(c.Caller.Device)
+				return nil, sol.Errorf("forbidden", "this device may watch but not edit; allow it in Studio, Settings, Devices on the computer that runs RayTube")
+			}
 			if c.DryRun {
 				return map[string]any{"dry_run": true, "action": name}, nil
 			}
-			return f(ctx, c)
+			out, err := f(ctx, c)
+			if err == nil {
+				a.audit(name, c.Caller, c.Args)
+			}
+			return out, err
 		})
 	}
 	h("raytube.status", func(ctx context.Context, c sol.Call) (any, error) { return a.Status(), nil })
@@ -132,25 +145,241 @@ func (a *App) registerActions(act *sol.Actions) {
 	})
 	h("raytube.video.update", func(ctx context.Context, c sol.Call) (any, error) {
 		var in struct {
-			Video         string  `json:"video"`
-			Title         *string `json:"title"`
-			Description   *string `json:"description"`
-			Visibility    *string `json:"visibility"`
-			PublishAt     string  `json:"publish_at"`
-			ClearSchedule bool    `json:"clear_schedule"`
+			Video     string `json:"video"`
+			PublishAt string `json:"publish_at"`
+			VideoPatch
 		}
 		if err := c.Decode(&in); err != nil {
 			return nil, err
 		}
-		p := VideoPatch{Title: in.Title, Description: in.Description, Visibility: in.Visibility, ClearSchedule: in.ClearSchedule}
+		in.VideoPatch.PublishAt = nil
 		if in.PublishAt != "" {
 			t, err := time.Parse(time.RFC3339, in.PublishAt)
 			if err != nil {
 				return nil, errf("bad_request", "publish_at must be RFC 3339")
 			}
-			p.PublishAt = &t
+			in.VideoPatch.PublishAt = &t
 		}
-		return a.UpdateVideo(in.Video, p)
+		return a.UpdateVideo(in.Video, in.VideoPatch)
+	})
+	h("raytube.video.trim", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Video      string
+			Start, End float64
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return ok, a.TrimVideo(in.Video, in.Start, in.End)
+	})
+	h("raytube.video.thumbnail", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Video string
+			At    float64
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.ThumbnailAt(in.Video, in.At)
+	})
+	h("raytube.video.import_url", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			NewVideo
+			URL string `json:"url"`
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.ImportURL(ctx, in.NewVideo, in.URL)
+	})
+	h("raytube.playlist.save", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Channel string `json:"channel"`
+			Playlist
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.SavePlaylist(in.Channel, in.Playlist)
+	})
+	h("raytube.playlist.delete", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ Channel, ID string }
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return ok, a.DeletePlaylist(in.Channel, in.ID)
+	})
+	h("raytube.channel.remove_art", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ Channel, Kind string }
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.SetChannelArt(in.Channel, in.Kind, nil)
+	})
+	h("raytube.channel.delete", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Channel, Handle string
+			Moved           bool
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return ok, a.DeleteChannel(in.Channel, in.Handle, in.Moved)
+	})
+	h("raytube.channel.availability", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ Channel string }
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.Availability(ctx, in.Channel)
+	})
+	h("raytube.mirror.answer", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Channel, Endpoint string
+			Accept            bool
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.AnswerOffer(ctx, in.Channel, in.Endpoint, in.Accept)
+	})
+	h("raytube.mirror.check", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ Channel string }
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		bad, err := a.VerifyMirror(ctx, in.Channel)
+		return map[string]int{"replaced": bad}, err
+	})
+	h("raytube.discover", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ URL string }
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.Discover(ctx, in.URL, true)
+	})
+	h("raytube.nodes", func(ctx context.Context, c sol.Call) (any, error) { return a.Nodes(), nil })
+	h("raytube.node.follow", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			URL    string
+			Mirror bool
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.FollowNode(ctx, in.URL, in.Mirror)
+	})
+	h("raytube.node.unfollow", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			URL  string `json:"url"`
+			Keep bool   `json:"keep_channels"`
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return ok, a.UnfollowNode(in.URL, in.Keep)
+	})
+	h("raytube.comments", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Channel, Video string
+			Held           bool
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		if !c.Caller.Self {
+			if err := a.mayModerate(c.Caller, "", a.videoChannel(in.Channel, in.Video)); err != nil {
+				return nil, err
+			}
+		}
+		return a.Comments(in.Channel, in.Video, in.Held), nil
+	})
+	h("raytube.comment.reply", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Video, Text string
+			Parent      uint64
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.CommentReply(in.Video, in.Parent, in.Text)
+	})
+	h("raytube.comment.moderate", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Video, Do string
+			Seq       uint64
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		if err := a.mayModerate(c.Caller, "", a.videoChannel("", in.Video)); err != nil {
+			return nil, err
+		}
+		return ok, a.CommentDo(in.Video, in.Seq, in.Do)
+	})
+	h("raytube.reports", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ State string }
+		_ = c.Decode(&in)
+		return a.Reports(in.State), nil
+	})
+	h("raytube.report.close", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ ID, State, Answer string }
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return ok, a.CloseReport(in.ID, in.State, in.Answer)
+	})
+	h("raytube.block", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Channel string
+			Unblock bool
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return ok, a.BlockChannel(in.Channel, !in.Unblock)
+	})
+	h("raytube.audit", func(ctx context.Context, c sol.Call) (any, error) { return a.Audit(300), nil })
+	h("raytube.backups", func(ctx context.Context, c sol.Call) (any, error) { return a.Backups(), nil })
+	h("raytube.backup", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ Passphrase, Path string }
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return a.MakeBackup(in.Passphrase, in.Path)
+	})
+	h("raytube.backup.delete", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ Name string }
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return ok, a.DeleteBackup(in.Name)
+	})
+	h("raytube.restore", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct{ Path, Passphrase string }
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		if !filepath.IsAbs(in.Path) {
+			return nil, errf("bad_request", "path must be absolute")
+		}
+		f, err := os.Open(in.Path)
+		if err != nil {
+			return nil, errf("bad_request", "cannot open %s", in.Path)
+		}
+		defer f.Close()
+		return a.Restore(f, in.Passphrase)
+	})
+	h("raytube.devices", func(ctx context.Context, c sol.Call) (any, error) { return a.StudioDevices(ctx), nil })
+	h("raytube.device.allow", func(ctx context.Context, c sol.Call) (any, error) {
+		var in struct {
+			Device string
+			Remove bool
+		}
+		if err := c.Decode(&in); err != nil {
+			return nil, err
+		}
+		return ok, a.SetEditor(in.Device, !in.Remove)
 	})
 	h("raytube.video.caption", func(ctx context.Context, c sol.Call) (any, error) {
 		var in struct{ Video, Lang, Label, Text string }
@@ -382,6 +611,20 @@ func (a *App) registerActions(act *sol.Actions) {
 	h("raytube.public.onion", func(ctx context.Context, c sol.Call) (any, error) { return a.PublishOnion(ctx) })
 }
 
+// videoChannel is the channel of a video when one is named, so a moderator can't ask about one
+// channel and get another's.
+func (a *App) videoChannel(channel, video string) string {
+	if video == "" {
+		return channel
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if v := a.st.Videos[video]; v != nil {
+		return v.Channel
+	}
+	return ""
+}
+
 // mayModerate allows the owner, or a Sol person the channel named as moderator.
 func (a *App) mayModerate(c sol.Caller, stream, channel string) error {
 	if c.Self {
@@ -433,6 +676,7 @@ func (a *App) Channels() []ChannelInfo {
 		cc := *c
 		out = append(out, ChannelInfo{Channel: &cc, Used: a.usageLocked(c.ID), Quota: q})
 	}
+	out = slices.DeleteFunc(out, func(c ChannelInfo) bool { return c.Closed })
 	sort.Slice(out, func(i, j int) bool { return out[i].Handle < out[j].Handle })
 	return orEmpty(out)
 }
@@ -513,7 +757,7 @@ func (a *App) Status() map[string]any {
 	for _, r := range a.st.Remotes {
 		mirrored += r.Bytes
 	}
-	egress := a.st.Egress
+	egress, daily := a.st.Egress, maps.Clone(a.st.EgressDaily)
 	open := a.public != nil
 	nch, nv := len(a.st.Channels), len(a.st.Videos)
 	a.mu.Unlock()
@@ -523,7 +767,8 @@ func (a *App) Status() map[string]any {
 			"channel_quota_bytes": s.ChannelQuota, "disk_free_bytes": diskFree(a.cfg.Data), "data_dir": a.cfg.Data},
 		"jobs":   jobs,
 		"public": map[string]any{"listen": s.PublicListen, "url": s.PublicURL, "open": open},
-		"egress": map[string]any{"total_bytes": egress, "per_minute_last_hour": meter.lastHour(a.now())},
+		"in_sol": a.cfg.API != nil,
+		"egress": map[string]any{"total_bytes": egress, "daily": daily, "per_minute_last_hour": a.meter.lastHour(a.now())},
 		"live":   a.live.status(),
 		"os":     runtime.GOOS + "/" + runtime.GOARCH,
 	}
@@ -541,6 +786,7 @@ func (a *App) UpdateSettings(raw json.RawMessage) (Settings, error) {
 	a.mu.Lock()
 	old := a.st.Settings
 	next := old
+	next.IndexPeers, next.BlockedWords = slices.Clone(old.IndexPeers), slices.Clone(old.BlockedWords)
 	if err := json.Unmarshal(raw, &next); err != nil {
 		a.mu.Unlock()
 		return old, errf("bad_request", "%v", err)
@@ -560,6 +806,29 @@ func (a *App) UpdateSettings(raw json.RawMessage) (Settings, error) {
 		a.mu.Unlock()
 		return old, errf("bad_request", "max_renditions is 1 to 5, job_threads 1 to 64, job_timeout_minutes at least 1")
 	}
+	if err := checkText(next.NodeName, 1, 80, "the node name"); err != nil {
+		a.mu.Unlock()
+		return old, err
+	}
+	if err := checkText(next.About, 0, 1000, "the description"); err != nil {
+		a.mu.Unlock()
+		return old, err
+	}
+	if _, err := normalizeSocks(next.TorSocks); err != nil {
+		a.mu.Unlock()
+		return old, errf("bad_request", "%v", err)
+	}
+	if next.ChannelQuota < 0 || next.NodeQuota < 0 || next.MaxUpload < 0 || next.MirrorMaxBytes < 0 || next.UplinkMbps < 0 || next.UplinkMbps > 1e6 {
+		a.mu.Unlock()
+		return old, errf("bad_request", "sizes and speeds can't be negative")
+	}
+	words, err := cleanWords(next.BlockedWords)
+	if err != nil {
+		a.mu.Unlock()
+		return old, err
+	}
+	next.BlockedWords = words
+	next.Editors, next.BlockedChannels = old.Editors, old.BlockedChannels // each has its own action
 	a.st.Settings = next
 	if next.PublicURL != old.PublicURL {
 		for id := range a.st.Channels {

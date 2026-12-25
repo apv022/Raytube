@@ -29,7 +29,7 @@ func (a *App) CreateChannel(handle, name, description string) (*Channel, error) 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, c := range a.st.Channels {
-		if c.Handle == handle {
+		if c.Handle == handle && !c.Closed {
 			return nil, errf("conflict", "this node already has a channel @%s", handle)
 		}
 	}
@@ -50,7 +50,8 @@ func (a *App) CreateChannel(handle, name, description string) (*Channel, error) 
 	}
 	a.save()
 	a.logf("channel @%s created (%s)", handle, id)
-	return c, nil
+	out := *c
+	return &out, nil
 }
 
 // ChannelPatch changes a channel; nil fields stay.
@@ -60,23 +61,31 @@ type ChannelPatch struct {
 	Description *string   `json:"description"`
 	Endpoints   *[]string `json:"endpoints"`
 	Index       *bool     `json:"index"`
+
+	Support      *string         `json:"support"`
+	Links        *[]catalog.Link `json:"links"`
+	Comments     *string         `json:"comments"`
+	BlockedWords *[]string       `json:"blocked_words"`
 }
 
 // UpdateChannel applies p and signs a new catalog.
 func (a *App) UpdateChannel(id string, p ChannelPatch) (*Channel, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	c, ok := a.st.Channels[id]
-	if !ok {
+	stored, ok := a.st.Channels[id]
+	if !ok || stored.Closed {
 		return nil, errf("not_found", "no such channel")
 	}
+	// Work on a copy, so a refused field leaves the channel as it was.
+	cc := *stored
+	c := &cc
 	if p.Handle != nil {
 		h := strings.ToLower(strings.TrimSpace(*p.Handle))
 		if !catalog.ValidHandle(h) {
 			return nil, errf("bad_request", "handle must be 2 to 32 lowercase letters, digits or _")
 		}
 		for _, o := range a.st.Channels {
-			if o.Handle == h && o.ID != id {
+			if o.Handle == h && o.ID != id && !o.Closed {
 				return nil, errf("conflict", "this node already has a channel @%s", h)
 			}
 		}
@@ -111,11 +120,51 @@ func (a *App) UpdateChannel(id string, p ChannelPatch) (*Channel, error) {
 	if p.Index != nil {
 		c.Index = *p.Index
 	}
+	if p.Support != nil {
+		if err := checkText(*p.Support, 0, 500, "the support text"); err != nil {
+			return nil, err
+		}
+		c.Support = strings.TrimSpace(*p.Support)
+	}
+	if p.Links != nil {
+		links := []catalog.Link{}
+		for _, l := range *p.Links {
+			l.Label, l.URL = strings.TrimSpace(l.Label), strings.TrimSpace(l.URL)
+			if l.URL == "" {
+				continue
+			}
+			if err := checkText(l.Label, 1, 40, "each link's name"); err != nil {
+				return nil, err
+			}
+			if !validEndpoint(l.URL) || len(links) >= 8 {
+				return nil, errf("bad_request", "links are up to 8 http:// or https:// addresses")
+			}
+			links = append(links, l)
+		}
+		c.Links = links
+	}
+	if p.Comments != nil {
+		if !validCommentPolicy(*p.Comments) {
+			return nil, errf("bad_request", "comments must be registered, held or off")
+		}
+		c.Comments = *p.Comments
+	}
+	if p.BlockedWords != nil {
+		w, err := cleanWords(*p.BlockedWords)
+		if err != nil {
+			return nil, err
+		}
+		c.BlockedWords = w
+	}
+	old := *stored
+	*stored = *c
 	if err := a.republishLocked(id); err != nil {
+		*stored = old
 		return nil, err
 	}
 	a.save()
-	return c, nil
+	out := *stored
+	return &out, nil
 }
 
 func validEndpoint(e string) bool {
@@ -154,9 +203,10 @@ func (a *App) republishLocked(id string) error {
 	}
 	now := a.now().UTC()
 	cat := &catalog.Catalog{Type: "raytube.catalog", V: catalog.Version, Channel: id, Issued: now,
-		Profile:   catalog.Profile{Handle: c.Handle, Name: c.Name, Description: c.Description},
-		Index:     c.Index,
-		Withdrawn: append([]catalog.Withdrawn{}, c.Withdrawn...)}
+		Profile: catalog.Profile{Handle: c.Handle, Name: c.Name, Description: c.Description,
+			Support: c.Support, Links: c.Links, Avatar: c.Avatar, Banner: c.Banner},
+		Index: c.Index, Closed: c.Closed}
+	listed := map[string]bool{}
 	if u := strings.TrimRight(a.st.Settings.PublicURL, "/"); u != "" {
 		cat.Endpoints = append(cat.Endpoints, u)
 	}
@@ -169,6 +219,7 @@ func (a *App) republishLocked(id string) error {
 		if v.Channel != id || !a.announced(v) {
 			continue
 		}
+		listed[v.ID] = true
 		if v.Published == nil {
 			t := now
 			if v.PublishAt != nil {
@@ -179,7 +230,14 @@ func (a *App) republishLocked(id string) error {
 		e := catalog.Entry{ID: v.ID, Title: v.Title, Description: v.Description, Published: *v.Published,
 			Duration: v.Duration, Kind: v.Kind, Bytes: v.Bytes,
 			Manifest:  catalog.File{Path: "manifest.json", SHA256: v.ManifestSHA, Size: fileSize(a.path("media", id, v.ID, "manifest.json"))},
-			Thumbnail: "thumb.jpg"}
+			Thumbnail: "thumb.jpg", Tags: v.Tags, Category: v.Category, Language: v.Language, Licence: v.Licence,
+			Sensitive: v.Sensitive, Chapters: v.chapters(), NoDownload: v.NoDownload, NoComments: a.commentPolicyLocked(v) == CommentsOff}
+		if len(v.Tags)+len(v.Category)+len(v.Language)+len(v.Licence) > 0 || len(e.Chapters) > 0 {
+			e.Height = v.Height // only beside other new fields, so a plain catalog stays readable by v0.1
+		}
+		if v.Pinned {
+			cat.Pins = append(cat.Pins, v.ID)
+		}
 		for _, cp := range v.Captions {
 			e.Captions = append(e.Captions, cp.Lang)
 		}
@@ -191,6 +249,29 @@ func (a *App) republishLocked(id string) error {
 		}
 		return cat.Videos[i].ID < cat.Videos[j].ID
 	})
+	sort.Strings(cat.Pins)
+	// A video that is public again leaves the withdrawn list; listing it in both places would
+	// make every follower refuse the catalog.
+	kept := []catalog.Withdrawn{}
+	for _, w := range c.Withdrawn {
+		if !listed[w.ID] {
+			kept = append(kept, w)
+		}
+	}
+	c.Withdrawn = kept
+	cat.Withdrawn = append([]catalog.Withdrawn{}, kept...)
+	for _, p := range c.Playlists {
+		if p.Hidden {
+			continue
+		}
+		cp := catalog.Playlist{ID: p.ID, Title: p.Title, Description: p.Description, Videos: []string{}}
+		for _, v := range p.Videos {
+			if listed[v] {
+				cp.Videos = append(cp.Videos, v)
+			}
+		}
+		cat.Playlists = append(cat.Playlists, cp)
+	}
 	for _, s := range a.st.Streams {
 		if s.Channel == id && s.Visibility == Public && (s.State == LiveScheduled || s.State == LiveOn) {
 			l := catalog.Live{ID: s.ID, Title: s.Title, State: s.State}
@@ -212,6 +293,9 @@ func (a *App) republishLocked(id string) error {
 	}
 	if _, err := a.tracker.Accept(cat); err != nil {
 		return err
+	}
+	if len(b) > catalog.MaxCatalogBytes {
+		return errf("too_large", "this channel's catalog is over %s; followers would refuse it", humanBytes(catalog.MaxCatalogBytes))
 	}
 	if err := writeAtomic(a.path("catalogs", id+".json"), b, 0o644); err != nil {
 		return err

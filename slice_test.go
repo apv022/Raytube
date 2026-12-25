@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -62,7 +63,11 @@ func settings(t *testing.T, n *node, v map[string]any) {
 var clipPath string
 
 // clip is an original 6 s test clip (FFmpeg's test pattern and a tone), made once.
+var clipMu sync.Mutex // parallel tests share the clip
+
 func clip(t *testing.T) string {
+	clipMu.Lock()
+	defer clipMu.Unlock()
 	t.Helper()
 	if clipPath != "" {
 		return clipPath

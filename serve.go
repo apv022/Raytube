@@ -2,17 +2,17 @@ package raytube
 
 import (
 	"embed"
+	"encoding/json"
 	"io"
-	"io/fs"
 	"net/http"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/apv022/raytube/internal/catalog"
 	"github.com/apv022/sol/sdk/go/sol"
-	"github.com/apv022/sol/sdk/js"
-	"github.com/apv022/sol/ui/kit"
 )
 
 // The studio: RayTube's private surface, which Sol serves at http://raytube.localhost:<port>/
@@ -22,9 +22,10 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-// StudioHandler serves the studio UI, its actions and its upload and preview routes. Every
-// request must come from the owner's own devices (Sol-Self), except actions, which the action
-// wrapper checks per action (moderators may call the chat moderation actions from their Sol).
+// StudioHandler serves the studio UI, its actions and its upload and preview routes, and the
+// viewer pages for the owner. The owner's devices may all watch; only this machine and the devices
+// in Settings.Editors may open the studio or change anything (see access.go). Actions are checked
+// one by one, because agents and moderators may call some of them.
 func (a *App) StudioHandler() http.Handler {
 	m, err := sol.ParseManifest(ManifestJSON)
 	if err != nil {
@@ -35,48 +36,42 @@ func (a *App) StudioHandler() http.Handler {
 	if miss := act.Missing(); len(miss) > 0 {
 		panic("raytube: actions without a handler: " + strings.Join(miss, ", "))
 	}
-	self := http.NewServeMux()
-	self.Handle("GET /kit/", http.StripPrefix("/kit/", http.FileServerFS(kit.FS)))
-	self.HandleFunc("GET /sol.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		b, _ := js.FS.ReadFile("sol.js")
-		_, _ = w.Write(b)
-	})
-	self.HandleFunc("GET /hls.light.min.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		b, _ := webFS.ReadFile("web/hls.light.min.js")
-		_, _ = w.Write(b)
-	})
+	studio := http.NewServeMux()
 	// Sol reserves /_sol/ on browser origins. Reuse the manifest validator
 	// behind the owner gate, without exposing the daemon callback namespace.
-	self.HandleFunc("POST /api/studio-action/{name}", func(w http.ResponseWriter, r *http.Request) {
+	studio.HandleFunc("POST /api/studio-action/{name}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		r.URL.Path = "/_sol/actions/" + r.PathValue("name")
 		act.ServeHTTP(w, r)
 	})
-	self.HandleFunc("POST /api/upload", a.studioUpload)
-	self.HandleFunc("POST /api/thumb/{vid}", a.studioThumb)
-	self.HandleFunc("POST /api/caption/{vid}", a.studioCaption)
-	self.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) { a.bus.sse(w, r, "studio", nil) })
-	self.HandleFunc("GET /preview/{vid}/{file...}", a.studioPreview)
-	self.HandleFunc("GET /preview-live/{sid}/{file}", func(w http.ResponseWriter, r *http.Request) { a.live.previewHLS(w, r) })
-	ui, _ := fs.Sub(uiFS, "ui")
-	files := http.FileServerFS(ui)
-	for _, name := range []string{"icon.svg", "studio.css", "studio.js"} {
-		self.Handle("GET /"+name, files)
-	}
-	self.HandleFunc("GET /studio", func(w http.ResponseWriter, r *http.Request) {
+	studio.HandleFunc("POST /api/upload", a.studioUpload)
+	a.uploadRoutes(studio)
+	studio.HandleFunc("POST /api/thumb/{vid}", a.studioThumb)
+	studio.HandleFunc("POST /api/caption/{vid}", a.studioCaption)
+	studio.HandleFunc("POST /api/art/{ch}/{kind}", a.studioArt)
+	studio.HandleFunc("GET /api/backups/{name}", a.studioBackup)
+	studio.HandleFunc("POST /api/restore", a.studioRestore)
+	studio.HandleFunc("GET /api/export/{ch}", a.studioExport)
+	studio.HandleFunc("POST /api/import", a.studioImport)
+	studio.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) { a.bus.sse(w, r, "studio", nil) })
+	studio.HandleFunc("GET /preview/{vid}/{file...}", a.studioPreview)
+	studio.HandleFunc("GET /preview-live/{sid}/{file}", func(w http.ResponseWriter, r *http.Request) { a.live.previewHLS(w, r) })
+	studio.HandleFunc("GET /studio", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		b, _ := uiFS.ReadFile("ui/index.html")
-		_, _ = w.Write(b)
+		_, _ = io.WriteString(w, shell(b))
 	})
-	self.Handle("/", a.viewerHandler(true))
+	watch := http.NewServeMux() // any device of the owner
+	a.libraryRoutes(watch)
+	watch.HandleFunc("GET /icon.svg", func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, uiFS, "ui/icon.svg") })
+	watch.Handle("/", a.viewerHandler(true))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", viewerCSP+"frame-ancestors 'none'")
 		if strings.HasPrefix(r.URL.Path, "/_sol/actions/") {
 			h.Set("Cache-Control", "no-store")
 			if r.Method != http.MethodPost {
@@ -86,12 +81,35 @@ func (a *App) StudioHandler() http.Handler {
 			act.ServeHTTP(w, r)
 			return
 		}
-		if !sol.CallerOf(r).Self {
+		c := sol.CallerOf(r)
+		if !c.Self || c.IsAgent() {
 			http.Error(w, "the RayTube studio is for your own devices", http.StatusForbidden)
 			return
 		}
-		self.ServeHTTP(w, r)
+		if _, p := studio.Handler(r); p != "" {
+			if !a.editor(c) {
+				a.noteAsker(c.Device)
+				a.studioDenied(w, r)
+				return
+			}
+			studio.ServeHTTP(w, r)
+			return
+		}
+		watch.ServeHTTP(w, r)
 	})
+}
+
+// studioDenied tells one of the owner's other devices how to get editing allowed.
+func (a *App) studioDenied(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/studio" {
+		studioError(w, errf("forbidden", "this device may watch but not edit; allow it in Studio, Settings, Devices on the computer that runs RayTube"))
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+	b, _ := uiFS.ReadFile("ui/denied.html")
+	_, _ = io.WriteString(w, shell(b))
 }
 
 func studioError(w http.ResponseWriter, err error) {
@@ -165,4 +183,86 @@ func (a *App) studioPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	serveFile(w, r, dir, file)
+}
+
+func (a *App) studioArt(w http.ResponseWriter, r *http.Request) {
+	c, err := a.SetChannelArt(r.PathValue("ch"), r.PathValue("kind"), http.MaxBytesReader(w, r.Body, 10<<20+1))
+	if err != nil {
+		studioError(w, err)
+		return
+	}
+	writeJSON(w, c)
+}
+
+func (a *App) studioBackup(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !backupNameRe.MatchString(name) {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := os.Open(a.path("backups", name))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// studioRestore takes a backup as the request body. The passphrase is a header, so it is in no URL.
+func (a *App) studioRestore(w http.ResponseWriter, r *http.Request) {
+	pass, err := url.QueryUnescape(r.Header.Get("X-Passphrase"))
+	if err != nil {
+		studioError(w, errf("bad_request", "bad passphrase header"))
+		return
+	}
+	out, err := a.Restore(r.Body, pass)
+	if err != nil {
+		studioError(w, err)
+		return
+	}
+	a.audit("raytube.restore", sol.CallerOf(r), nil)
+	writeJSON(w, out)
+}
+
+// studioExport sends a channel, key included, as a download. Only the Studio's own page may ask.
+func (a *App) studioExport(w http.ResponseWriter, r *http.Request) {
+	ch := r.PathValue("ch")
+	if s := r.Header.Get("Sec-Fetch-Site"); s != "" && s != "same-origin" {
+		studioError(w, errf("forbidden", "start the export from the Studio"))
+		return
+	}
+	a.mu.Lock()
+	c := a.st.Channels[ch]
+	handle := ""
+	if c != nil && !c.Closed {
+		handle = c.Handle
+	}
+	a.mu.Unlock()
+	if handle == "" {
+		http.NotFound(w, r)
+		return
+	}
+	a.audit("raytube.channel.export", sol.CallerOf(r), json.RawMessage(`{"channel":"`+ch+`"}`))
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", `attachment; filename="raytube-`+handle+`.tar.gz"`)
+	w.Header().Set("Cache-Control", "no-store")
+	if err := a.ExportChannel(ch, w); err != nil {
+		a.logf("export %s: %v", ch, err)
+		panic(http.ErrAbortHandler) // a cut download, never one that looks whole
+	}
+}
+
+// studioImport takes an exported channel as the request body.
+func (a *App) studioImport(w http.ResponseWriter, r *http.Request) {
+	c, err := a.ImportChannel(r.Body)
+	if err != nil {
+		studioError(w, err)
+		return
+	}
+	a.audit("raytube.channel.import", sol.CallerOf(r), json.RawMessage(`{"channel":"`+c.ID+`"}`))
+	writeJSON(w, c)
 }

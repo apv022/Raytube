@@ -81,7 +81,7 @@ func TestProbeTranscode(t *testing.T) {
 		t.Fatalf("plan %v", hs)
 	}
 	var last float64
-	o, err := tl.Transcode(context.Background(), src, p, dir, 240, testLim, func(f float64) { last = f })
+	o, err := tl.Transcode(context.Background(), src, p, dir, 240, "", testLim, func(f float64) { last = f })
 	if err != nil {
 		t.Fatal(err)
 	}

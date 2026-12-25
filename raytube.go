@@ -56,6 +56,11 @@ type Config struct {
 	HTTPClient *http.Client
 	// Workers is how many media jobs run at once (default 1).
 	Workers int
+	// Editor is another device of the owner that the installer lets open the Studio. It is
+	// copied into the settings once; after that the settings decide.
+	Editor      string
+	EditorSeed  string            // tells one install from the next, so a device turned off in the Studio stays off until --allow is given again
+	DeviceNames map[string]string // names of the owner\'s devices, as the installer saw them
 }
 
 // App is one RayTube node.
@@ -70,14 +75,25 @@ type App struct {
 	tracker *catalog.Tracker
 	cats    map[string][]byte // signed catalog bytes by channel: own and accepted remote ones
 
-	bus     *broker
-	wake    chan struct{} // job queue
-	sched   *time.Timer
-	tools   *media.Tools
-	client  *http.Client
-	live    *liveServer
-	chat    *chatRooms
-	cancels map[string]context.CancelFunc // remote sync loops
+	bus         *broker
+	wake        chan struct{} // job queue
+	sched       *time.Timer
+	tools       *media.Tools
+	client      *http.Client // fetches addresses the operator gave
+	guarded     *http.Client // fetches learned addresses: never private ones
+	live        *liveServer
+	chat        *chatRooms
+	comments    *commentStore
+	partials    *partials
+	cancels     map[string]context.CancelFunc // remote sync loops
+	parsed      map[string]parsedCatalog
+	offered     map[string]time.Time // when each mirrored channel's creator was last told
+	mirrorMu    sync.Map             // channel -> *sync.Mutex: one mirror pass at a time
+	auditMu     sync.Mutex
+	meter       egressMeter
+	libMu       sync.Mutex
+	localDevice string               // this machine's Sol device ID; "local" outside Sol
+	askers      map[string]time.Time // my other devices that tried to open the Studio
 
 	ctx    context.Context
 	stop   context.CancelFunc
@@ -99,12 +115,12 @@ func New(cfg Config) (*App, error) {
 	if cfg.Workers <= 0 {
 		cfg.Workers = 1
 	}
-	for _, d := range []string{"", "keys", "upload", "chat"} {
+	for _, d := range []string{"", "keys", "upload", "chat", "comments"} {
 		if err := os.MkdirAll(filepath.Join(cfg.Data, d), 0o700); err != nil {
 			return nil, err
 		}
 	}
-	for _, d := range []string{"media", "mirror", "catalogs"} {
+	for _, d := range []string{"media", "mirror", "catalogs", "art"} {
 		if err := os.MkdirAll(filepath.Join(cfg.Data, d), 0o755); err != nil {
 			return nil, err
 		}
@@ -113,46 +129,62 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("raytube: state: %w", err)
 	}
-	a := &App{cfg: cfg, logf: cfg.Logf, now: cfg.Now, st: st, keys: map[string]ed25519.PrivateKey{},
-		cats: map[string][]byte{}, bus: newBroker(), wake: make(chan struct{}, 1), tools: cfg.Tools,
-		cancels: map[string]context.CancelFunc{}}
-	a.tracker = catalog.NewTracker(st.Seen)
-	a.client = cfg.HTTPClient
-	if a.client == nil {
-		a.client = fetchClient(cfg.Socks)
+	a := &App{cfg: cfg, logf: cfg.Logf, now: cfg.Now, st: st,
+		bus: newBroker(), wake: make(chan struct{}, 1), tools: cfg.Tools, partials: &partials{busy: map[string]bool{}},
+		cancels: map[string]context.CancelFunc{}, offered: map[string]time.Time{}, askers: map[string]time.Time{}}
+	if _, err := normalizeSocks(cfg.Socks); err != nil {
+		return nil, fmt.Errorf("raytube: %w", err)
 	}
-	for id := range st.Channels {
+	a.makeClients()
+	if cfg.HTTPClient != nil {
+		a.client, a.guarded = cfg.HTTPClient, cfg.HTTPClient
+	}
+	if err := a.openLocked(); err != nil {
+		return nil, err
+	}
+	if cfg.API == nil {
+		a.localDevice = "local"
+	}
+	a.chat = newChatRooms(a)
+	a.comments = newComments(a)
+	a.live = newLiveServer(a)
+	return a, a.saveLocked()
+}
+
+// openLocked reads what goes with a.st from disk: channel keys and catalogs.
+func (a *App) openLocked() error {
+	a.keys, a.cats, a.parsed = map[string]ed25519.PrivateKey{}, map[string][]byte{}, map[string]parsedCatalog{}
+	a.tracker = catalog.NewTracker(a.st.Seen)
+	for id := range a.st.Channels {
 		k, err := a.loadKey(id)
 		if err != nil {
-			return nil, fmt.Errorf("raytube: channel %s: %w", id, err)
+			return fmt.Errorf("raytube: channel %s: %w", id, err)
 		}
 		a.keys[id] = k
 	}
-	ents, _ := os.ReadDir(filepath.Join(cfg.Data, "catalogs"))
+	ents, _ := os.ReadDir(a.path("catalogs"))
 	for _, e := range ents {
 		id, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok || !catalog.ValidChannelID(id) {
 			continue
 		}
-		if b, err := os.ReadFile(filepath.Join(cfg.Data, "catalogs", e.Name())); err == nil {
+		if b, err := os.ReadFile(a.path("catalogs", e.Name())); err == nil {
 			a.cats[id] = b
 		}
 	}
 	// Jobs that were running when RayTube stopped run again.
-	for _, j := range st.Jobs {
+	for _, j := range a.st.Jobs {
 		if j.State == "running" {
 			j.State = "queued"
 			j.Step = "restarted"
 		}
 	}
-	for _, v := range st.Videos {
+	for _, v := range a.st.Videos {
 		if v.Status == StatusProcessing {
 			v.Status = StatusQueued
 		}
 	}
-	a.chat = newChatRooms(a)
-	a.live = newLiveServer(a)
-	return a, a.saveLocked()
+	return nil
 }
 
 // saveLocked persists the state; a.mu must be held (or the App not yet shared).
@@ -175,8 +207,10 @@ func (a *App) path(p ...string) string { return filepath.Join(append([]string{a.
 
 func (a *App) keyPath(id string) string { return a.path("keys", id+".key") }
 
-func (a *App) loadKey(id string) (ed25519.PrivateKey, error) {
-	b, err := os.ReadFile(a.keyPath(id))
+func (a *App) loadKey(id string) (ed25519.PrivateKey, error) { return readKey(a.keyPath(id), id) }
+
+func readKey(path, id string) (ed25519.PrivateKey, error) {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +234,7 @@ func (a *App) storeKey(k ed25519.PrivateKey) (string, error) {
 // It does not open the public listener; see ServePublic.
 func (a *App) Start(ctx context.Context) error {
 	a.ctx, a.stop = context.WithCancel(ctx)
+	a.learnDevice(a.ctx)
 	if a.tools == nil {
 		t, err := media.Detect(a.ctx)
 		if err != nil {
@@ -227,6 +262,8 @@ func (a *App) Start(ctx context.Context) error {
 	a.mu.Unlock()
 	listen := listenSetting
 	a.kick()
+	a.wg.Add(1)
+	go a.housekeeping()
 	if listen != "" {
 		if addr, err := a.ServePublic(listen); err != nil {
 			a.logf("public listener: %v", err)

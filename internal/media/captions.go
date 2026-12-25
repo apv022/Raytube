@@ -128,3 +128,17 @@ func stamp(ms int64) string {
 func ValidLang(s string) bool {
 	return regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$`).MatchString(s)
 }
+
+// CutCues keeps the cues inside start..end seconds and moves them to the cut's own clock.
+func CutCues(cues []Cue, start, end float64) []Cue {
+	a, b := int64(start*1000), int64(end*1000)
+	var out []Cue
+	for _, c := range cues {
+		if c.End <= a || c.Start >= b {
+			continue
+		}
+		c.Start, c.End = max(c.Start, a)-a, min(c.End, b)-a
+		out = append(out, c)
+	}
+	return out
+}

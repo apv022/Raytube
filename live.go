@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/apv022/raytube/internal/catalog"
+	"github.com/apv022/raytube/internal/media"
 )
 
 // Stream states.
@@ -167,7 +168,8 @@ func (l *liveServer) start(ctx context.Context) error {
 	logw := &lineLogger{logf: l.a.logf, prefix: "mediamtx: "}
 	cmd.Stdout, cmd.Stderr = logw, logw
 	cmd.WaitDelay = 3 * time.Second
-	if err := cmd.Start(); err != nil {
+	wait, err := media.StartChild(cmd) // it goes when RayTube goes, even on a crash
+	if err != nil {
 		cancel()
 		return err
 	}
@@ -193,7 +195,7 @@ func (l *liveServer) start(ctx context.Context) error {
 		FlushInterval: -1,
 	}
 	go func() {
-		err := cmd.Wait()
+		err := <-wait
 		l.mu.Lock()
 		l.running = false
 		if cctx.Err() == nil {
@@ -809,7 +811,7 @@ func (l *liveServer) proxyHLS(w http.ResponseWriter, r *http.Request, id, file s
 	if !count {
 		return
 	}
-	meter.add(l.a.now(), cw.n)
+	l.a.meter.add(l.a.now(), cw.n)
 	l.a.mu.Lock()
 	l.a.st.Egress += cw.n
 	l.a.mu.Unlock()

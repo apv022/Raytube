@@ -92,24 +92,12 @@ type ChatMessage struct {
 	By      string    `json:"by,omitempty"`
 }
 
-// Report is a viewer's report of a chat message, for the creator.
-type Report struct {
-	Stream string    `json:"stream"`
-	Seq    uint64    `json:"seq"`
-	Handle string    `json:"handle"`
-	Text   string    `json:"text"`
-	Reason string    `json:"reason"`
-	By     string    `json:"by"`
-	At     time.Time `json:"at"`
-}
-
 type room struct {
 	seq      uint64
 	recent   []ChatMessage // last 300, deletes applied
 	lastPost map[string]time.Time
 	lastText map[string]string
 	window   []time.Time // room-wide rate
-	reports  []Report
 	loaded   bool
 }
 
@@ -121,8 +109,6 @@ type chatRooms struct {
 }
 
 func newChatRooms(a *App) *chatRooms {
-	s := make([]byte, 32)
-	copy(s, randHex(16))
 	return &chatRooms{a: a, rooms: map[string]*room{}, secret: []byte(randHex(32))}
 }
 
@@ -237,6 +223,7 @@ func (c *chatRooms) events(w http.ResponseWriter, r *http.Request) {
 // chatError answers with a JSON error the page shows.
 func chatError(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": msg})
 }
@@ -353,6 +340,9 @@ func (c *chatRooms) allowed(s *Stream, who *Chatter, text string) (string, strin
 	if banned {
 		return "banned", "you are banned from this channel's chat"
 	}
+	if c.a.blockedText(s.Channel, text) {
+		return "blocked_word", "that message has a word this chat doesn't allow"
+	}
 	if linkRe.MatchString(text) && c.a.now().Sub(who.Created) < 10*time.Minute {
 		return "links", "new chat names can't post links for 10 minutes"
 	}
@@ -419,28 +409,21 @@ func (c *chatRooms) report(w http.ResponseWriter, r *http.Request) {
 		chatError(w, 403, "no_identity", "pick a chat name to report")
 		return
 	}
-	reason := cleanText(in.Reason)
-	if utf8.RuneCountInString(reason) > 200 {
-		reason = string([]rune(reason)[:200])
-	}
 	c.mu.Lock()
 	rm := c.roomLocked(s.ID)
-	var found *ChatMessage
-	for i := range rm.recent {
-		if rm.recent[i].Seq == in.Seq {
-			found = &rm.recent[i]
+	var found ChatMessage
+	for _, m := range rm.recent {
+		if m.Seq == in.Seq {
+			found = m
 		}
 	}
-	if found != nil && len(rm.reports) < 500 {
-		rm.reports = append(rm.reports, Report{Stream: s.ID, Seq: found.Seq, Handle: found.Handle, Text: found.Text,
-			Reason: reason, By: who.Handle, At: c.a.now().UTC()})
-	}
 	c.mu.Unlock()
-	if found == nil {
+	if found.Seq == 0 {
 		chatError(w, 404, "not_found", "no such message")
 		return
 	}
-	c.a.studioEvent("report", map[string]any{"stream": s.ID, "seq": in.Seq})
+	c.a.addReport(Report{Kind: "chat", Channel: s.Channel, Target: s.ID, Title: s.Title, Stream: s.ID, Seq: found.Seq,
+		Handle: found.Handle, Text: found.Text, Reason: in.Reason, By: who.Handle})
 	w.WriteHeader(204)
 }
 
@@ -677,10 +660,21 @@ func (a *App) ChatApprove(sid, handle string, ok bool) error {
 
 // ChatHistory is a room's recent messages and reports, for the control room.
 func (a *App) ChatHistory(sid string) ([]ChatMessage, []Report) {
+	var reps []Report
+	for _, r := range a.Reports("open") {
+		if r.Kind == "chat" && r.Stream == sid {
+			reps = append(reps, r)
+		}
+	}
 	a.chat.mu.Lock()
 	defer a.chat.mu.Unlock()
-	rm := a.chat.roomLocked(sid)
-	return append([]ChatMessage{}, rm.recent...), append([]Report{}, rm.reports...)
+	return append([]ChatMessage{}, a.chat.roomLocked(sid).recent...), orEmpty(reps)
+}
+
+func (c *chatRooms) reset() {
+	c.mu.Lock()
+	c.rooms = map[string]*room{}
+	c.mu.Unlock()
 }
 
 // pruneChat drops messages older than each stream's retention from its log.
@@ -707,13 +701,24 @@ func (a *App) pruneChat() {
 		b, err := os.ReadFile(a.path("chat", e.Name()))
 		if err == nil {
 			var out []byte
+			var last uint64
+			dropped := false
 			for _, ln := range strings.Split(string(b), "\n") {
 				var m ChatMessage
-				if json.Unmarshal([]byte(ln), &m) == nil && m.At.After(cut) {
+				if json.Unmarshal([]byte(ln), &m) != nil {
+					continue
+				}
+				last = max(last, m.Seq)
+				if m.At.After(cut) {
 					out = append(out, ln+"\n"...)
+				} else if !m.At.IsZero() {
+					dropped = true
 				}
 			}
-			if len(out) != len(b) {
+			if dropped {
+				// Numbering goes on from the last message, so a page that reconnects isn't confused.
+				mark, _ := json.Marshal(ChatMessage{Seq: last, Deletes: last})
+				out = append(append(mark, '\n'), out...)
 				_ = writeAtomic(a.path("chat", e.Name()), out, 0o600)
 				delete(a.chat.rooms, sid)
 			}

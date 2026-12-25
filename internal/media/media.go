@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,6 +124,22 @@ type Probe struct {
 	VCodec   string  `json:"vcodec"`
 	HasAudio bool    `json:"has_audio"`
 	ACodec   string  `json:"acodec,omitempty"`
+	// Start and End cut the input to that range, in seconds of the original (End 0: to the end).
+	// Duration is then the length of the cut.
+	Start float64 `json:"start,omitempty"`
+	End   float64 `json:"end,omitempty"`
+}
+
+// Cut returns a copy of p limited to start..end of the file it describes.
+func (p Probe) Cut(start, end float64) (*Probe, error) {
+	if end <= 0 || end > p.Duration {
+		end = p.Duration
+	}
+	if start < 0 || end-start < 1 {
+		return nil, errors.New("keep at least one second of the video")
+	}
+	p.Start, p.End, p.Duration = start, end, end-start
+	return &p, nil
 }
 
 // ProbeFile inspects path (an upload in quarantine) and refuses anything that is not a single
@@ -130,7 +147,7 @@ type Probe struct {
 func (t *Tools) ProbeFile(ctx context.Context, path string, lim Limits) (*Probe, error) {
 	out, err := t.run(ctx, lim, t.FFprobe, []string{"-v", "error", "-protocol_whitelist", "file",
 		"-format_whitelist", formatWhitelist, "-show_entries",
-		"format=format_name,duration:stream=codec_type,codec_name,width,height,avg_frame_rate,duration",
+		"format=format_name,duration:stream=codec_type,codec_name,width,height,avg_frame_rate,duration:stream_side_data=rotation",
 		"-of", "json", "file:" + path}, "")
 	if err != nil {
 		return nil, fmt.Errorf("not a playable video (%s)", firstLine(out, err))
@@ -147,6 +164,9 @@ func (t *Tools) ProbeFile(ctx context.Context, path string, lim Limits) (*Probe,
 			Height   int    `json:"height"`
 			Rate     string `json:"avg_frame_rate"`
 			Duration string `json:"duration"`
+			Side     []struct {
+				Rotation float64 `json:"rotation"`
+			} `json:"side_data_list"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(out, &r); err != nil {
@@ -165,6 +185,12 @@ func (t *Tools) ProbeFile(ctx context.Context, path string, lim Limits) (*Probe,
 			}
 			p.VCodec, p.Width, p.Height = s.Codec, s.Width, s.Height
 			p.FPS = parseRate(s.Rate)
+			for _, sd := range s.Side {
+				// Phones store portrait video sideways with a rotation; FFmpeg turns it upright.
+				if r := int(math.Abs(sd.Rotation)) % 180; r > 45 && r < 135 {
+					p.Width, p.Height = p.Height, p.Width
+				}
+			}
 			if p.Duration == 0 {
 				p.Duration, _ = strconv.ParseFloat(s.Duration, 64)
 			}
@@ -233,10 +259,11 @@ type Output struct {
 	Playlist                 string // relative to the video directory
 }
 
-// Transcode makes an HLS rendition of src at height into dir/r<height>/ (index.m3u8 and 4 s
-// MPEG-TS segments). progress gets the fraction done.
-func (t *Tools) Transcode(ctx context.Context, src string, p *Probe, dir string, height int, lim Limits, progress func(float64)) (Output, error) {
-	sub := fmt.Sprintf("r%d", height)
+// Transcode makes an HLS rendition of src at height into dir/r<height><suffix>/ (index.m3u8 and
+// 4 s MPEG-TS segments). progress gets the fraction done. Segments are cached forever by
+// browsers, so a video whose file is replaced needs a new suffix.
+func (t *Tools) Transcode(ctx context.Context, src string, p *Probe, dir string, height int, suffix string, lim Limits, progress func(float64)) (Output, error) {
+	sub := fmt.Sprintf("r%d%s", height, suffix)
 	if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 		return Output{}, err
 	}
@@ -275,7 +302,7 @@ func (t *Tools) MP4(ctx context.Context, src string, p *Probe, out string, heigh
 
 // Thumbnail writes a 640 px wide JPEG frame from at seconds into src.
 func (t *Tools) Thumbnail(ctx context.Context, src string, p *Probe, at float64, out string, lim Limits) error {
-	args := []string{"-hide_banner", "-nostdin", "-y", "-protocol_whitelist", "file", "-ss", fmt.Sprintf("%.2f", at),
+	args := []string{"-hide_banner", "-nostdin", "-y", "-protocol_whitelist", "file", "-ss", fmt.Sprintf("%.2f", p.Start+at),
 		"-f", p.Demuxer, "-i", "file:" + src, "-map", "0:v:0", "-frames:v", "1", "-map_metadata", "-1",
 		"-vf", "scale=640:-2,format=yuvj420p", "-q:v", "4", "-f", "image2", "-c:v", "mjpeg", out}
 	_, err := t.run(ctx, lim, t.FFmpeg, args, "")
@@ -285,6 +312,21 @@ func (t *Tools) Thumbnail(ctx context.Context, src string, p *Probe, at float64,
 // Image re-encodes an uploaded still (a creator's thumbnail) to a clean 640 px wide JPEG,
 // which also drops any metadata. Only PNG, JPEG and WebP are read.
 func (t *Tools) Image(ctx context.Context, src, out string, lim Limits) error {
+	return t.Picture(ctx, src, out, "scale='min(1280,iw)':-2", lim)
+}
+
+// Avatar crops an uploaded picture to a 256 px square JPEG.
+func (t *Tools) Avatar(ctx context.Context, src, out string, lim Limits) error {
+	return t.Picture(ctx, src, out, "crop='min(iw,ih)':'min(iw,ih)',scale=256:256", lim)
+}
+
+// Banner crops an uploaded picture to a 1600x400 JPEG.
+func (t *Tools) Banner(ctx context.Context, src, out string, lim Limits) error {
+	return t.Picture(ctx, src, out, "scale=1600:400:force_original_aspect_ratio=increase,crop=1600:400", lim)
+}
+
+// Picture re-encodes an uploaded PNG, JPEG or WebP to a JPEG through filter.
+func (t *Tools) Picture(ctx context.Context, src, out, filter string, lim Limits) error {
 	b := make([]byte, 12)
 	f, err := os.Open(src)
 	if err != nil {
@@ -304,14 +346,46 @@ func (t *Tools) Image(ctx context.Context, src, out string, lim Limits) error {
 		return errors.New("thumbnail must be PNG, JPEG or WebP")
 	}
 	args := []string{"-hide_banner", "-nostdin", "-y", "-protocol_whitelist", "file", "-f", demux, "-i", "file:" + src,
-		"-frames:v", "1", "-map_metadata", "-1", "-vf", "scale='min(1280,iw)':-2,format=yuvj420p",
+		"-frames:v", "1", "-map_metadata", "-1", "-vf", filter + ",format=yuvj420p",
 		"-q:v", "4", "-f", "image2", "-c:v", "mjpeg", out}
 	_, err = t.run(ctx, lim, t.FFmpeg, args, "")
 	return err
 }
 
 func (t *Tools) inputArgs(src string, p *Probe) []string {
-	return []string{"-hide_banner", "-nostdin", "-y", "-protocol_whitelist", "file", "-f", p.Demuxer, "-i", "file:" + src}
+	args := []string{"-hide_banner", "-nostdin", "-y", "-protocol_whitelist", "file"}
+	if p.Start > 0 {
+		args = append(args, "-ss", fmt.Sprintf("%.3f", p.Start))
+	}
+	if p.End > 0 {
+		args = append(args, "-t", fmt.Sprintf("%.3f", p.End-p.Start))
+	}
+	return append(args, "-f", p.Demuxer, "-i", "file:"+src)
+}
+
+// Sheet is a finished storyboard: one JPEG of small frames, Cols across.
+type Sheet struct {
+	Interval                   float64
+	Count, Cols, Width, Height int
+}
+
+// Storyboard writes one JPEG of up to 100 small frames taken at even intervals from src (a file
+// this package made), for the preview over the seek bar.
+func (t *Tools) Storyboard(ctx context.Context, src string, p *Probe, out string, lim Limits) (Sheet, error) {
+	s := Sheet{Cols: 10, Interval: max(1, p.Duration/100)}
+	s.Count = max(1, min(100, int(p.Duration/s.Interval)))
+	s.Width, s.Height = 160, max(2, (160*p.Height/max(p.Width, 1))&^1)
+	if s.Height > 284 {
+		s.Height = 284
+		s.Width = max(2, (284*p.Width/p.Height)&^1)
+	}
+	rows := (s.Count + s.Cols - 1) / s.Cols
+	args := []string{"-hide_banner", "-nostdin", "-y", "-protocol_whitelist", "file", "-f", "mov", "-i", "file:" + src,
+		"-map", "0:v:0", "-frames:v", "1", "-map_metadata", "-1",
+		"-vf", fmt.Sprintf("fps=1/%.4f:start_time=0,scale=%d:%d,tile=%dx%d,format=yuvj420p", s.Interval, s.Width, s.Height, s.Cols, rows),
+		"-q:v", "6", "-f", "image2", "-c:v", "mjpeg", out}
+	_, err := t.run(ctx, lim, t.FFmpeg, args, "")
+	return s, err
 }
 
 func (t *Tools) videoArgs(kbps, threads int) []string {

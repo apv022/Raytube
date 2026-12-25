@@ -1,26 +1,34 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="ui" data-ui-accent="graphite" data-ui-icons="{{A}}/ui/icons/sprite.svg">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="referrer" content="no-referrer">
-<meta name="color-scheme" content="dark">
-<title>RayTube</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<!--head-->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/hls.light.min.js" defer></script>
-<script src="/static/app.js" defer></script>
+<link rel="stylesheet" href="{{A}}/ui/dist/ui.css">
+<link rel="stylesheet" href="{{A}}/web/style.css">
+<script src="{{A}}/ui/js/prefs-boot.js"></script>
+<script type="module" src="{{A}}/web/app.js"></script>
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="28" height="28"><span>RayTube</span></a>
-  <a class="subscriptions-link" href="/subscriptions" aria-label="Subscriptions">Following</a>
-  <form class="search" action="/search" role="search">
-    <input type="search" name="q" placeholder="Search" aria-label="Search videos and channels" autocomplete="off">
-  </form>
+<a class="ui-skip" href="#main">Skip to content</a>
+<div class="ui-shell">
+<nav class="ui-rail" aria-label="Sections">
+<a class="ui-rail-brand" href="/"><img src="{{A}}/web/logo.svg" alt="" width="28" height="28"><span>RayTube</span></a>
+<div class="ui-nav" id="rail-nav"></div>
+<div class="ui-nav" id="rail-follows"></div>
+<div class="ui-rail-foot ui-nav" id="rail-foot"><!--studio--></div>
+</nav>
+<header class="ui-topbar">
+<a class="ui-rail-brand" href="/"><img src="{{A}}/web/logo.svg" alt="" width="26" height="26"><span>RayTube</span></a>
+<!--studio-->
 </header>
-<main id="main" tabindex="-1"><p class="muted">Loading…</p></main>
-<footer class="foot"><span id="node"></span>No account needed to watch.</footer>
-<noscript><p class="muted">RayTube's player needs JavaScript. Each video's MP4 is also linked on its page's manifest.</p></noscript>
+<main class="ui-shell-main" id="main-wrap">
+<form class="search" role="search" action="/search"><input class="ui-input" type="search" name="q" placeholder="Search, or paste a RayTube link" aria-label="Search" autocomplete="off" enterkeyhint="search" maxlength="300"><button class="ui-button ui-icon-button" type="submit" aria-label="Search"></button></form>
+<div id="main" tabindex="-1"><noscript><p>RayTube needs JavaScript to play videos and to keep your library in this browser. It loads nothing from anybody but the nodes that serve the videos.</p></noscript></div>
+</main>
+</div>
+<nav class="ui-tabbar" id="tabbar" aria-label="Sections"></nav>
 </body>
 </html>

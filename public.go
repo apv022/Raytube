@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -67,64 +68,70 @@ func (a *App) PublicHandler() http.Handler {
 func (a *App) viewerHandler(inSol bool) http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(webFS, "web")
-	page := func(w http.ResponseWriter, r *http.Request) {
-		b, _ := webFS.ReadFile("web/index.html")
-		if inSol {
-			page := strings.Replace(string(b), "<body>", "<body data-sol-watch>", 1)
-			page = strings.Replace(page, `class="brand" href="/"`, `class="brand" href="/watch"`, 1)
-			b = []byte(strings.Replace(page, "</header>", `<a class="btn" href="/studio">Studio</a></header>`, 1))
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(b)
-	}
+	page := func(w http.ResponseWriter, r *http.Request) { a.servePage(w, r, inSol) }
 	mux.HandleFunc("GET /{$}", page)
 	if inSol {
 		mux.HandleFunc("GET /watch", page)
 	}
-	mux.HandleFunc("GET /c/{ch}", page)
-	mux.HandleFunc("GET /w/{ch}/{vid}", page)
-	mux.HandleFunc("GET /l/{ch}/{sid}", page)
-	mux.HandleFunc("GET /search", page)
-	mux.HandleFunc("GET /subscriptions", page)
-	mux.HandleFunc("GET /watch-later", page)
-	mux.HandleFunc("GET /playlists", page)
-	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFor(http.FileServerFS(static), 3600)))
+	for _, p := range []string{"/c/{ch}", "/w/{ch}/{vid}", "/l/{ch}/{sid}", "/p/{ch}/{pid}", "/search", "/following", "/subscriptions",
+		"/library", "/library/{list}", "/watch-later", "/playlists", "/about"} {
+		mux.HandleFunc("GET "+p, page)
+	}
+	mux.HandleFunc("GET /e/{ch}/{vid}", a.serveEmbed)
+	mux.HandleFunc("GET /oembed", a.serveOEmbed)
+	mux.Handle("GET /a/{ver}/", assets(inSol))
+	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFor(noListing(http.FileServerFS(static)), 3600)))
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		http.ServeFileFS(w, r, static, "favicon.svg")
 	})
+	mux.HandleFunc("GET /node.json", a.serveNodeInfo)
 	mux.HandleFunc("GET /c/{ch}/catalog.json", a.serveCatalog)
 	mux.HandleFunc("GET /c/{ch}/events", a.serveCatalogEvents)
-	mux.HandleFunc("GET /c/{ch}/v/{vid}/{file...}", a.serveMedia)
+	mux.HandleFunc("GET /c/{ch}/feed.xml", a.serveFeed)
+	mux.HandleFunc("GET /c/{ch}/art/{file}", a.serveArt)
+	mux.HandleFunc("GET /c/{ch}/v/{vid}/{file...}", func(w http.ResponseWriter, r *http.Request) { a.serveMedia(w, r, !inSol) })
+	mux.HandleFunc("GET /api/node", a.apiNode)
 	mux.HandleFunc("GET /api/home", a.apiHome)
 	mux.HandleFunc("GET /api/search", a.apiSearch)
+	mux.HandleFunc("GET /api/feed", a.apiFeed)
 	mux.HandleFunc("GET /api/channel/{ch}", a.apiChannel)
+	mux.HandleFunc("GET /api/playlist/{ch}/{pid}", a.apiPlaylist)
 	mux.HandleFunc("GET /api/video/{ch}/{vid}", a.apiVideo)
 	mux.HandleFunc("GET /api/live/{ch}/{sid}", a.apiLive)
 	mux.HandleFunc("GET /index.json", a.serveIndex)
 	mux.HandleFunc("GET /live/{ch}/{sid}/{file...}", func(w http.ResponseWriter, r *http.Request) { a.live.servePublic(w, r) })
+	mux.HandleFunc("POST /report", a.publicReport)
+	mux.HandleFunc("POST /mirror-offer", a.takeOffer)
 	a.chat.routes(mux)
+	a.comments.routes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: http: https:; "+
-			"media-src 'self' blob: http: https:; connect-src 'self' http: https:; worker-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
-		// Only reading, and posting to a chat room that is open. Nothing else changes state here.
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/chat/")) {
-			if r.Method == http.MethodOptions {
-				h.Set("Access-Control-Allow-Origin", "*")
-				h.Set("Access-Control-Allow-Headers", "Range")
-				w.WriteHeader(204)
-				return
-			}
+		h.Set("Content-Security-Policy", viewerCSP+"frame-ancestors 'self'")
+		// Only reading, and the few things a visitor may send: chat, comments, a report, a
+		// mirror's offer. Nothing else changes state here.
+		if r.Method == http.MethodOptions {
+			h.Set("Access-Control-Allow-Origin", "*")
+			h.Set("Access-Control-Allow-Headers", "Range")
+			w.WriteHeader(204)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !(r.Method == http.MethodPost && visitorPost(r.URL.Path)) {
 			http.Error(w, "read-only", http.StatusMethodNotAllowed)
 			return
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+const viewerCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: http: https:; " +
+	"media-src 'self' blob: http: https:; connect-src 'self' http: https:; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; "
+
+func visitorPost(p string) bool {
+	return strings.HasPrefix(p, "/chat/") || strings.HasPrefix(p, "/comments/") || p == "/report" || p == "/mirror-offer"
 }
 
 func cacheFor(h http.Handler, sec int) http.Handler {
@@ -152,6 +159,12 @@ func (a *App) catalogBytes(ch string) []byte {
 		return a.cats[ch]
 	}
 	return nil
+}
+
+func (a *App) blocked(ch string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.blockedLocked(ch)
 }
 
 func (a *App) serveCatalog(w http.ResponseWriter, r *http.Request) {
@@ -244,22 +257,30 @@ func (a *App) mediaDir(ch, vid string) (dir string, own bool) {
 	return "", false
 }
 
-func (a *App) serveMedia(w http.ResponseWriter, r *http.Request) {
+// serveMedia serves one published file. count is false for the owner watching inside Sol, which is
+// neither a play nor public bandwidth.
+func (a *App) serveMedia(w http.ResponseWriter, r *http.Request, count bool) {
 	ch, vid, file := r.PathValue("ch"), r.PathValue("vid"), r.PathValue("file")
 	dir, own := a.mediaDir(ch, vid)
 	if dir == "" || (file != "manifest.json" && !catalog.SafePath(file)) {
 		http.NotFound(w, r)
 		return
 	}
+	mp4 := false
 	if file != "manifest.json" {
-		if _, files, ok := manifests.get(filepath.Join(dir, "manifest.json")); !ok || files[file].SHA256 == "" {
+		m, files, ok := manifests.get(filepath.Join(dir, "manifest.json"))
+		if !ok || files[file].SHA256 == "" {
 			http.NotFound(w, r) // only files the manifest lists, never anything else in the directory
 			return
 		}
+		mp4 = file == m.MP4
+		if r.URL.Query().Has("download") && mp4 {
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": a.downloadName(ch, vid)}))
+		}
 	}
 	n, ok := serveFile(w, r, dir, file)
-	if ok {
-		a.countEgress(vid, own, n, file == "master.m3u8" || (file == "video.mp4" && r.Header.Get("Range") == ""))
+	if ok && count {
+		a.countEgress(ch, vid, own, n, r.Method == http.MethodGet && r.UserAgent() != nodeAgent && (file == "master.m3u8" || mp4 && (r.Header.Get("Range") == "" || r.Header.Get("Range") == "bytes=0-")))
 	}
 }
 
@@ -303,6 +324,9 @@ func serveFile(w http.ResponseWriter, r *http.Request, dir, file string) (int64,
 	http.ServeContent(cw, r, "", fi.ModTime(), f)
 	return cw.n, true
 }
+
+// nodeAgent marks another node keeping a copy, which is not a play.
+const nodeAgent = "RayTube-node"
 
 type countingWriter struct {
 	http.ResponseWriter
@@ -355,216 +379,59 @@ func (e *egressMeter) lastHour(now time.Time) []int64 {
 	return out
 }
 
-var meter = &egressMeter{}
-
-func (a *App) countEgress(vid string, own bool, n int64, view bool) {
-	meter.add(a.now(), n)
+// busy reports whether the last full minute used most of the connection the operator described,
+// so players try a mirror first.
+func (a *App) busy() bool {
 	a.mu.Lock()
+	up := a.st.Settings.UplinkMbps
+	a.mu.Unlock()
+	if up <= 0 {
+		return false
+	}
+	m := a.meter.lastHour(a.now())
+	return float64(max(m[58], m[59]))*8/60/1e6 > up*0.8
+}
+
+func (a *App) countEgress(ch, vid string, own bool, n int64, view bool) {
+	a.meter.add(a.now(), n)
+	day := a.now().UTC().Format("2006-01-02")
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	a.st.Egress += n
+	if a.st.EgressDaily == nil {
+		a.st.EgressDaily = map[string]int64{}
+	}
+	a.st.EgressDaily[day] += n
+	trimDays(a.st.EgressDaily, 60)
 	if v := a.st.Videos[vid]; v != nil && own {
 		v.Egress += n
+		if v.Daily == nil {
+			v.Daily = map[string]Day{}
+		}
+		d := v.Daily[day]
+		d.Bytes += n
 		if view {
 			v.Views++
+			d.Plays++
 		}
+		v.Daily[day] = d
+		trimDays(v.Daily, 60)
+	} else if r := a.st.Remotes[ch]; r != nil {
+		r.Served += n
 	}
-	a.mu.Unlock()
 }
 
-// Listing is one video as the public pages list it.
-type Listing struct {
-	Channel   string    `json:"channel"`
-	Handle    string    `json:"handle"`
-	Name      string    `json:"channel_name"`
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	Duration  float64   `json:"duration"`
-	Published time.Time `json:"published"`
-	Kind      string    `json:"kind"`
-	Captions  []string  `json:"captions,omitempty"`
-	Thumb     string    `json:"thumb,omitempty"` // thumbnail path inside the video's directory
-	Here      bool      `json:"here"`            // this node serves the media (own or mirrored)
-	Live      bool      `json:"live,omitempty"`
-	Endpoint  string    `json:"endpoint,omitempty"` // where to watch it when not here
-}
-
-// knownCatalogs returns every verified catalog this node holds: own, followed, mirrored and
-// index-imported.
-func (a *App) knownCatalogs() map[string]*catalog.Catalog {
-	a.mu.Lock()
-	raw := make(map[string][]byte, len(a.cats))
-	for k, v := range a.cats {
-		raw[k] = v
-	}
-	a.mu.Unlock()
-	out := map[string]*catalog.Catalog{}
-	for k, b := range raw {
-		var c catalog.Catalog
-		if json.Unmarshal(b, &c) == nil && c.Channel == k {
-			out[k] = &c
-		}
-	}
-	return out
-}
-
-func (a *App) listing(c *catalog.Catalog, e catalog.Entry) Listing {
-	l := Listing{Channel: c.Channel, Handle: c.Profile.Handle, Name: c.Profile.Name, ID: e.ID, Title: e.Title,
-		Duration: e.Duration, Published: e.Published, Kind: e.Kind, Captions: e.Captions, Thumb: e.Thumbnail}
-	dir, _ := a.mediaDir(c.Channel, e.ID)
-	l.Here = dir != ""
-	if !l.Here && len(c.Endpoints) > 0 {
-		l.Endpoint = c.Endpoints[0]
-	}
-	return l
-}
-
-func (a *App) apiHome(w http.ResponseWriter, r *http.Request) {
-	cats := a.knownCatalogs()
-	a.mu.Lock()
-	name := a.st.Settings.NodeName
-	var hosted []string
-	for id := range a.st.Channels {
-		hosted = append(hosted, id)
-	}
-	a.mu.Unlock()
-	type chanInfo struct {
-		ID     string `json:"id"`
-		Handle string `json:"handle"`
-		Name   string `json:"name"`
-		Videos int    `json:"videos"`
-		Hosted bool   `json:"hosted"`
-	}
-	var vids []Listing
-	var live []map[string]any
-	var chans []chanInfo
-	for id, c := range cats {
-		isHosted := false
-		for _, h := range hosted {
-			isHosted = isHosted || h == id
-		}
-		chans = append(chans, chanInfo{ID: id, Handle: c.Profile.Handle, Name: c.Profile.Name, Videos: len(c.Videos), Hosted: isHosted})
-		for _, e := range c.Videos {
-			vids = append(vids, a.listing(c, e))
-		}
-		for _, l := range c.Live {
-			live = append(live, map[string]any{"channel": id, "handle": c.Profile.Handle, "id": l.ID, "title": l.Title, "state": l.State, "scheduled": l.Scheduled, "here": isHosted})
-		}
-	}
-	sort.Slice(vids, func(i, j int) bool { return vids[i].Published.After(vids[j].Published) })
-	if len(vids) > 60 {
-		vids = vids[:60]
-	}
-	sort.Slice(chans, func(i, j int) bool { return chans[i].Handle < chans[j].Handle })
-	writeJSON(w, map[string]any{"node": name, "videos": orEmpty(vids), "live": orEmpty(live), "channels": orEmpty(chans)})
-}
-
-func orEmpty[T any](s []T) []T {
-	if s == nil {
-		return []T{}
-	}
-	return s
-}
-
-func (a *App) apiSearch(w http.ResponseWriter, r *http.Request) {
-	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	if len(q) > 100 {
-		q = q[:100]
-	}
-	words := strings.Fields(q)
-	var out []Listing
-	var chans []map[string]string
-	for _, c := range a.knownCatalogs() {
-		prof := strings.ToLower(c.Profile.Handle + " " + c.Profile.Name + " " + c.Profile.Description)
-		if len(words) > 0 && matchAll(prof, words) {
-			chans = append(chans, map[string]string{"id": c.Channel, "handle": c.Profile.Handle, "name": c.Profile.Name})
-		}
-		for _, e := range c.Videos {
-			hay := strings.ToLower(e.Title + " " + e.Description + " " + c.Profile.Handle + " " + strings.Join(e.Captions, " "))
-			if len(words) == 0 || matchAll(hay, words) {
-				out = append(out, a.listing(c, e))
+// trimDays keeps the newest n days of a per-day record.
+func trimDays[T any](m map[string]T, n int) {
+	for len(m) > n {
+		old := ""
+		for d := range m {
+			if old == "" || d < old {
+				old = d
 			}
 		}
+		delete(m, old)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Published.After(out[j].Published) })
-	if len(out) > 100 {
-		out = out[:100]
-	}
-	writeJSON(w, map[string]any{"q": q, "videos": orEmpty(out), "channels": orEmpty(chans)})
-}
-
-func matchAll(hay string, words []string) bool {
-	for _, w := range words {
-		if !strings.Contains(hay, w) {
-			return false
-		}
-	}
-	return true
-}
-
-func (a *App) apiChannel(w http.ResponseWriter, r *http.Request) {
-	ch := r.PathValue("ch")
-	c := a.knownCatalogs()[ch]
-	if c == nil {
-		// A handle on this node also works: /c/@name.
-		h := strings.TrimPrefix(ch, "@")
-		for _, x := range a.knownCatalogs() {
-			if x.Profile.Handle == h {
-				a.mu.Lock()
-				own := a.st.Channels[x.Channel] != nil
-				a.mu.Unlock()
-				if own {
-					c = x
-				}
-			}
-		}
-	}
-	if c == nil {
-		http.NotFound(w, r)
-		return
-	}
-	var vids []Listing
-	for _, e := range c.Videos {
-		vids = append(vids, a.listing(c, e))
-	}
-	writeJSON(w, map[string]any{"channel": c.Channel, "profile": c.Profile, "endpoints": c.Endpoints, "seq": c.Seq,
-		"videos": orEmpty(vids), "live": orEmpty(c.Live)})
-}
-
-// apiVideo is what the watch page needs: the entry, the channel profile, the manifest and the
-// other places that serve it (for failover).
-func (a *App) apiVideo(w http.ResponseWriter, r *http.Request) {
-	ch, vid := r.PathValue("ch"), r.PathValue("vid")
-	dir, _ := a.mediaDir(ch, vid)
-	c := a.knownCatalogs()[ch]
-	out := map[string]any{"channel": ch, "id": vid, "here": dir != ""}
-	if c != nil {
-		out["profile"] = c.Profile
-		out["endpoints"] = orEmpty(c.Endpoints)
-		if e, ok := c.Video(vid); ok {
-			out["title"], out["description"], out["published"], out["duration"] = e.Title, e.Description, e.Published, e.Duration
-		}
-	}
-	if _, ok := out["title"]; !ok {
-		// Unlisted: only from this node's own state.
-		a.mu.Lock()
-		v := a.st.Videos[vid]
-		ok := v != nil && v.Channel == ch && v.Visibility == Unlisted && a.publiclyServed(v)
-		if ok {
-			out["title"], out["description"], out["published"], out["duration"] = v.Title, v.Description, v.Created, v.Duration
-			out["unlisted"] = true
-			out["endpoints"] = []string{}
-		}
-		a.mu.Unlock()
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-	}
-	if dir != "" {
-		if m, _, ok := manifests.get(filepath.Join(dir, "manifest.json")); ok {
-			out["manifest"] = m
-		}
-	}
-	writeJSON(w, out)
 }
 
 // IndexEntry is one channel in a node's opt-in index.

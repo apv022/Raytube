@@ -5,6 +5,7 @@ package media
 import (
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 )
 
@@ -34,4 +35,25 @@ func sandboxProbe() string {
 		return "unavailable: " + err.Error()
 	}
 	return "netns"
+}
+
+// StartChild starts a helper program that dies with RayTube, however RayTube ends. The kernel ties
+// that to the thread that started it, so one goroutine keeps its thread until the helper exits.
+// The channel gets the exit.
+func StartChild(cmd *exec.Cmd) (<-chan error, error) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL
+	started, exited := make(chan error, 1), make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		err := cmd.Start()
+		started <- err
+		if err == nil {
+			exited <- cmd.Wait()
+		}
+	}()
+	return exited, <-started
 }
