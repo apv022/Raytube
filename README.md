@@ -6,8 +6,10 @@ no account, no Sol install and no contact request. It aims to compete with
 [PeerTube](https://docs.joinpeertube.org/) on what people can do, not to copy its stack: one Go
 binary, embedded vanilla HTML/CSS/JS, FFmpeg for media and mediamtx for live ingest.
 
-Status: early but working. The publish, play and mirror slice, livestreams with chat, and the
-studio work end to end and are tested in a real browser (see [Tested](#tested)). [Linux v0.1.0](https://github.com/apv022/Raytube/releases/tag/v0.1.0) is available. Parity work is staged in [TASKS.md](TASKS.md).
+Status: early but working. Publishing, playing, mirroring, livestreams with chat, comments, playlists and moderation work
+end to end and are tested in a real browser (see [Tested](#tested)). [docs/PARITY.md](docs/PARITY.md) compares it with
+PeerTube and YouTube, row by row, and ranks what is missing. [Linux v0.1.0](https://github.com/apv022/Raytube/releases/tag/v0.1.0)
+is the latest release and is older than this page. [HANDOFF.md](HANDOFF.md) says where the work stands.
 
 Open RayTube from the Sol launcher to land on Watch. Follow Sol Mobile’s pin flow to open it directly from the Android home screen without a separate APK. Studio is a separate page on the private app; guest watch links still open on the opt-in public listener without Sol or an account.
 
@@ -24,7 +26,7 @@ supervisor. The normal RayTube app still opens Watch. The **RayTube Studio** til
 the selected paired computer goes straight to the private editor.
 
 Use two Linux machines already paired as devices of the same Sol identity. Tested with
-Sol v0.3.10. Build this checkout with `make build` on each machine and use `./raytube`
+Sol as of 25 December 2026 (a81a412). Build this checkout with `make build` on each machine and use `./raytube`
 below. Run as the Sol owner, with `sol` on PATH. Set `SOL_DIR` for a nondefault Sol
 profile. Keep FFmpeg and ffprobe on the host daemon’s PATH.
 
@@ -41,6 +43,9 @@ profile. Keep FFmpeg and ffprobe on the host daemon’s PATH.
    ./raytube service status
    ```
 
+   With `--allow` this installs two Sol apps: RayTube, and a small `raytube-studio` gate that only lets the
+   chosen device through.
+
 3. On **Laptop**, run `./raytube service install --host StudioHost`. Open Sol Home and
    click **RayTube Studio**. No Studio password, IP address, hostname entry or port
    share is needed. If the host is offline or the device is no longer allowed, the
@@ -55,7 +60,8 @@ Launcher status checks the local process. Open the tile to check end-to-end acce
 Install replaces that Sol app’s bundle, leaves the library in place and starts the app.
 Run the same install commands after rebuilding. A generic bundle replacement does not
 carry the managed data path or device selection. To disable the paired shortcut on
-the host, repeat the host install with the same data directory and omit `--allow`.
+the host, repeat the host install with the same data directory and omit `--allow`. To turn
+one device on or off, use **This node > Devices** in the Studio.
 Sol settings for the original library, including any previously enabled public listener,
 remain in effect. These commands create no service directory entry or public share.
 Do not forward the old Studio port or publish a token URL.
@@ -67,11 +73,11 @@ installer does not change machine login policy or enable boot startup.
 ### Private launch contract
 
 The host app ID is `raytube`. Its private routes include Watch at `/` and Studio at
-`/studio`. The optional `raytube-studio` launcher uses the Sol SDK’s `dial` scope to
-reach only the configured host device, app and `/studio-stream-v1` path. Sol supplies
-the authenticated session. The host requires a same-owner non-agent caller matching
-the configured device ID. Only allow a trusted device and trusted software on it.
-Sol identifies the calling device, not which dial-capable app on it made the request.
+`/studio`. Sol lets an app dial only itself on the owner's other devices, so `raytube-studio` runs on both sides. The
+launcher uses the Sol SDK’s `dial` scope to reach `raytube-studio` on the configured host at `/studio-stream-v1`. Sol
+supplies the authenticated session. The gate on the host requires a same-owner non-agent caller matching the configured
+device ID and passes its requests to RayTube over a Unix socket in the library's `run/` folder (0700, socket 0600), where
+the device is checked again. No other app on that device can open the stream.
 Each stream carries one HTTP request. Cookies, authorization and inner caller headers
 are stripped. Studio uses the owner-only `/api/studio-action/` route because Sol
 reserves `/_sol/` for its bridge. The guest listener has neither route.
@@ -104,28 +110,19 @@ The installer verifies the published Sigstore bundle against the official workfl
 commit behind the release tag. For an existing managed library, use the service install
 commands above to preserve the library path and device selection.
 
-Named viewer playlists stay in this browser by default. **Export public videos** makes a JSON file of
-only stable public video references already verified by this viewer's catalogs; it is not a backup of
-private or unlisted links. Names, titles and endpoints are not exported. Import checks references
-against the receiving viewer's catalogs and saves a newly named local list.
-
 ## Screenshots
 
-The website is [apv022.github.io/Raytube](https://apv022.github.io/Raytube/), built from
-[`site/`](site/) with [muhssg](https://github.com/apv022/muhssg). Every clip is original test
-footage made with FFmpeg. The public pages are dark; the studio follows your light or dark
-setting.
+Every clip and picture here is original test footage made with FFmpeg. The pages follow your light or dark setting.
 
-<p><img src="site/assets/screens/watch.jpg" alt="The watch page playing a test clip"></p>
-<p><img src="site/assets/screens/live.jpg" alt="A livestream with chat" width="49%">
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/studio-videos-dark.png"><img src="site/assets/screens/studio-videos.png" alt="The studio video list" width="49%"></picture></p>
-<p><img src="site/assets/screens/phone-watch.jpg" alt="The watch page on a phone" width="24%">
-<img src="site/assets/screens/phone-live.jpg" alt="Live with chat on a phone" width="24%">
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/screens/phone-studio-dark.png"><img src="site/assets/screens/phone-studio.png" alt="The studio on a phone" width="24%"></picture></p>
+<p><img src="docs/screens/watch.jpg" alt="The watch page on a computer: player, details and up next"></p>
+<p><img src="docs/screens/home-dark.jpg" alt="The home page in dark" width="49%">
+<img src="docs/screens/studio-video.jpg" alt="Editing a video in the Studio" width="49%"></p>
+<p><img src="docs/screens/phone-home.jpg" alt="Home on a phone" width="24%">
+<img src="docs/screens/phone-watch.jpg" alt="Watching on a phone" width="24%">
+<img src="docs/screens/phone-live.jpg" alt="Live with chat on a phone" width="24%">
+<img src="docs/screens/phone-studio.jpg" alt="The Studio on a phone" width="24%"></p>
 
-More: [home](site/assets/screens/home.jpg), [channel](site/assets/screens/channel.jpg),
-[upload](site/assets/screens/studio-upload.png), [control room](site/assets/screens/studio-live.png),
-[node and settings](site/assets/screens/studio-node.png).
+The project website is built from [`site/`](site/) and still shows the older pages.
 
 ## Try it: one command
 
@@ -149,50 +146,40 @@ move to the mirror. `--keep DIR` keeps the data, `--no-live` skips the stream, a
 
 ## What works
 
-**Creators (studio).** Make channels (handle unique per node; key and ID stable for life). Upload
-with progress, title, description, visibility (public, unlisted, private) and scheduled
-publishing. Choose **Cancel upload** while the file is sending to stop the transfer and keep
-the form for retry. The node discards incomplete bodies. Once the transfer finishes, check Videos
-before retrying. Cancellation cannot undo a queued transcode. In **Videos → Edit**, add WebVTT
-or SRT captions and a custom thumbnail. Workers validate the upload, probe
-it, and transcode it in a sandbox into an adaptive HLS ladder (1080p, 720p, 480p, 360p, 240p,
-never above the source; three rungs by default), a progressive MP4 for old browsers, and a
-thumbnail. Nothing is announced until it plays. Jobs are saved and resume after a restart. Delete
-withdraws a video from the signed catalog, and mirrors drop their copies. Export a channel (with
-its key) and import it on another node: same channel ID, higher catalog sequence, so followers
-keep following.
+**Publishing.** Make channels (the key is the channel, so its address survives a move). Upload several files at once;
+an interrupted upload goes on where it stopped, even after a reload. Bring in a file from a web address, a PeerTube video
+or a whole PeerTube channel you have the rights to. Set title, description, tags, category, language, licence, sensitive
+label, chapters, captions (WebVTT or SRT), picture (yours or a frame), who may comment, and public, unlisted, private or
+scheduled. Trim or replace a video and keep its address. Media jobs run in a sandbox, make an adaptive ladder (never above
+the source) and an MP4, survive a restart, and nothing is announced before it plays.
 
-**Viewers (public pages).** Home, channel, search, watch and live pages. hls.js (vendored, light
-build) with adaptive bitrate, native HLS on Safari and iOS, MP4 as the last fallback. Seeking
-loads only the segments it needs; the MP4 supports Range. Captions are real `<track>` elements.
-If the node serving a video stops answering, the player switches to the next endpoint in the
-channel's signed catalog and resumes where it was. No cookies on public pages and no third-party
-requests.
+**Watching.** Home, explore, following, library, channel, playlist, watch and live pages with no account. Quality, speed,
+theater, picture in picture, captions, a transcript you can search, chapters, seek previews and YouTube's keyboard keys.
+History, places, watch later, playlists and follows stay in the browser; inside Sol your own devices share them. Share a
+link at a time, a QR code or an embed. Nothing of a video is fetched before play is pressed, and there are no cookies and no
+third-party requests.
 
-**Federation.** Each channel publishes an Ed25519-signed catalog (`/c/{id}/catalog.json`) with a
-sequence number, endpoints, per-video manifest digests and withdrawals. Followers verify every
-revision, refuse replays and forks, and verify every mirrored file against the signed digests
-before serving it. Mirroring is opt-in per followed channel, with a space cap. Index peers and
-serving an index are opt-in. ActivityPub is not implemented (a gateway is a later option).
+**Following nodes.** Paste any link to a channel, a video or a node to follow one channel or everything the node publishes.
+Each channel publishes an Ed25519-signed catalog; followers refuse changed, replayed and forked ones. There is no central
+index: a node searches what it knows, and may ask index peers you pick.
 
-**Livestreams.** The operator turns on ingest (off by default); RayTube runs mediamtx on loopback,
-and mediamtx asks RayTube to authenticate every publisher. Creators schedule a stream, get an
-RTMP server and a stream key shown once, rotate or revoke the key, see health (bitrate, tracks,
-viewers, reconnects) and a preview in the control room, and end the stream. Viewers see
-scheduled, live, reconnecting and ended states; a publisher that drops has 90 seconds to come
-back before the stream ends. Opt-in replays are recorded and published as a normal video, and the
-live page links to the replay once it is ready.
+**Mirrors.** Keep verified copies of channels you like, within a space cap, and offer them to the creator, who decides
+whether to list yours. The player checks each piece against the signed list, drops a copy that was changed, and goes on from
+the next node when one disappears. When the creator's uplink is full, new viewers are sent to mirrors.
 
-**Live chat.** One room per stream, readable by anyone. Writing needs a chat name on that node
-(no account; a small proof of work in the browser slows scripts down) or, where the operator
-allows it, guest mode. Modes: off, read-only, registered, approved-only, guest. Slow mode,
-bounded history, retention, reconnect with resume. Delete, mute, ban and approve exist as actions
-for the creator and the moderators they name; moderation is deliberately basic.
+**Live.** Turn ingest on, stream from OBS with a key shown once (rotate or revoke it any time), see health in the Studio, and
+publish the replay if you want. Chat has names without accounts, slow mode, approved names and guest mode.
 
-**Operators.** Node status shows storage used and free, quotas, media jobs, the public listener,
-live ingest, FFmpeg and sandbox checks, and egress per minute for the last hour. Settings cover
-node and channel quotas, largest upload, transcode threads and time limit, renditions, mirror
-space, index peers, guest chat and live ingest.
+**Moderation.** Held comments, blocked words, reports with states and notes, blocked channels, mutes and bans in chat, and a log
+of who changed what. Deliberately basic.
+
+**Running a node.** A first-steps page, space and upload in plain numbers, limits, which of your devices may use the Studio,
+and a backup of the whole node in one file that restores on another machine:
+
+```sh
+raytube backup --data DIR --out node.rtbackup    # with RayTube stopped; asks for a passphrase
+raytube restore --data NEW_DIR node.rtbackup
+```
 
 ## How it is split
 
@@ -216,7 +203,7 @@ sol do raytube.status
 sol do raytube.public.onion   # asks Sol to publish the public listener as an onion service
 ```
 
-`raytube.public.onion` needs the public listener on (Node and settings). Sol asks you to approve
+`raytube.public.onion` needs the public listener on (This node, in the Studio). Sol asks you to approve
 it in its Inbox; run it again afterwards and RayTube stores the `.onion` address as its public
 address.
 
@@ -224,7 +211,7 @@ address.
 prints the loopback address only. Standalone authentication still uses `DIR/studio.token` (0600).
 The CLI calls the same actions: `raytube do raytube.videos --data DIR`. `raytube check` reports
 the external tools. Point Tor, or an HTTPS proxy you run, at the public port to share it, and set
-the public address in Node and settings so catalogs and follow links carry it. For `.onion` peers
+the public address under This node so catalogs and follow links carry it. For `.onion` peers
 set `--socks socks5h://127.0.0.1:9050` (or `RAYTUBE_SOCKS`).
 
 **OBS.** Service: Custom. Server and stream key: as shown once in the control room. Set the
@@ -257,53 +244,42 @@ each one pulls roughly the rendition's rate (video, audio and container overhead
 | 360p | 1.0 Mb/s | 5 Mb/s | 20 Mb/s | 100 Mb/s |
 
 Players step down to a lower rendition when the node's upload is full, so a 20 Mb/s home uplink
-serves about 6 people at 720p or 20 at 360p. Mirrors split video viewers between nodes (each
-player starts on the first endpoint that answers and moves on failure; load is not balanced yet).
+serves about 6 people at 720p or 20 at 360p. Mirrors split video viewers between nodes (a
+player moves on when one fails, and when you have set your upload speed new viewers go to a mirror once it is full).
 Livestreams are served only by the origin. The player buffers at most 30 to 60 s ahead, so people
 who leave early waste little. Tor adds latency and its throughput varies by circuit; that was not
 measured here.
 
 ## Tested
 
-`make test` runs the Go tests and `make browsertest` drives real Chromium in desktop and phone
-viewports against the same two-node demo. Earlier baseline measurements (4
-cores, everything on loopback):
+`make test` runs the Go tests and `make browsertest` drives real Chromium in desktop and phone viewports against two nodes.
+These figures are from 25 December 2026, on 4 cores with everything on loopback:
 
 | Check | Result |
 |---|---|
-| Desktop: play the origin's watch page, 3 renditions, captions load, MP4 Range 206, seek to 75% | plays in 1.1 to 1.3 s, seek 0.6 s |
-| Phone viewport (390x844, touch): play and seek the mirror's copy, no sideways scrolling | plays in 1.1 s, seek 0.6 s |
-| Search on the mirror and the origin's channel page show the signed catalog | pass |
-| Studio: upload an 8 s clip through the form; it becomes ready and plays on the public page; control room preview plays; a new stream shows its key; node page; phone layout; the public port refuses studio calls and the studio refuses requests without the token | ready 4.5 to 6.5 s after upload |
-| Live page plays the stream | first frame 0.2 s after the page loads |
-| Live latency (2 s segments) | about 6.0 s behind the live edge (5.1 to 6.2), 6.4 to 6.5 s behind the server's ingest clock; the encoder's own delay is not included |
-| Live media resources: mediamtx and the FFmpeg standing in for OBS, 720p at about 3 Mb/s, one viewer | mediamtx 1.7 to 1.8% of a core and 60 to 66 MB; FFmpeg 1.1 to 1.2% and 50 MB |
-| Chat: two browsers (desktop and phone, separate names) register, post and see each other; slow mode refuses a second message within 2 s; the phone layout puts chat under the player | first post 0.6 to 1.5 s including proof of work |
-| Publisher drops and comes back | viewers see "reconnecting" 1.6 to 2.0 s after the drop, "live" 3.0 s after the encoder returns, and video again 5.2 s after it returns |
-| Stream ends; replay is published and plays | replay ready 25 to 45 s after the end |
-| Origin's public listener closes mid-playback; the player seeks past its buffer | moves to the verified mirror and plays in 3.4 s |
+| Desktop: play the creator's watch page, 3 sizes, captions, MP4 Range 206, seek | plays in 0.9 s, seek 0.6 s |
+| Phone viewport (390x844, touch): the mirror's copy, double tap, transcript, no sideways scrolling | plays in 1.5 s, seek 0.6 s |
+| Studio: an upload goes on after a dropped connection and a reload, and can be cancelled | pass |
+| Studio: upload an 8 s clip, edit it, add captions, follow, save, play on the public page | ready 6.7 s after upload |
+| A mirror that changed its files | refused; playback goes on from the creator's node |
+| The creator's node goes away mid-video | playing from the mirror 3.4 s later |
+| Live page | first frame 0.2 s after the page loads, 6 to 7 s behind the camera |
+| Live publisher drops and comes back | "reconnecting" after 1.8 s, video again 5.0 s after it returns |
+| Live chat from two browsers, slow mode | first post 0.6 s including proof of work |
+| Stream ends, replay is published and plays | an 84 s replay is ready after 45 s |
+| mediamtx with one 720p stream and one viewer | 1.9% of a core and 59 MB |
+| Two disposable Sol nodes: adopt a library, open the Studio from the other device, write, turn the device off | pass |
 
-Transcoding (FFmpeg veryfast, 2 threads): a 10 s 720p clip in 7 s, 40 s in 27 s, 60 s in 38 s.
-A mirror verified and served its copy within about 1 s of following.
+[docs/PARITY.md](docs/PARITY.md) names the Go test behind each feature. They also cover hostile channel files, catalogs that were
+changed, replayed or forked, path traversal, imports aimed at private addresses, FFmpeg limits and network isolation, a job
+interrupted by a restart, and backup and restore onto a fresh node.
 
-The Go tests cover: unfinished videos are not announced or served; public, unlisted and private
-isolation in the catalog, media, API and search; Range; path traversal refused; the public
-listener refuses uploads and actions; scheduled publishing; a job interrupted by a restart
-finishes; upload limits leave no files behind; two-node mirroring with byte-identical copies;
-withdrawal reaching the mirror; the mirror serving with the origin down; export and import keeping
-the channel ID with a higher sequence; catalog signing with tamper and replay rejection; the
-network isolation where Linux namespaces are available; FFmpeg time limits; caption conversion; and a handler for every
-declared Sol action.
+An earlier check used Debian OBS Studio 30.2.3 with MediaMTX v1.22.1: it streamed, its replay decoded, and a revoked key was refused.
+The browser test uses FFmpeg in OBS's place.
 
-A separate loopback check used Debian OBS Studio 30.2.3 under Xvfb with a generated 640×360
-colour source, software x264 and a two-second keyframe interval. MediaMTX v1.22.1 accepted the
-custom RTMP stream. FFmpeg decoded the public HLS feed and the resulting replay. Revoking the
-credential disconnected OBS and its automatic reconnect received HTTP 401. The browser suite
-uses FFmpeg for repeatable publisher drops and tests chat with two browser tabs.
-
-**Not tested:** real Tor and onion publishing through a running Sol (Tor isn't installed here);
-real phones, and Safari or iOS (the phone checks are Chromium with phone emulation); many concurrent viewers or a load benchmark; nodes
-on Windows or macOS; long-running nodes and large files.
+**Not tested:** real Tor and a real onion address; real phones, Safari and iOS (the phone checks are Chromium with phone
+emulation); a public PeerTube server (the import test uses a stand-in); many viewers at once; Windows or macOS nodes;
+nodes that run for weeks and very large files.
 
 ## Development
 

@@ -1,6 +1,6 @@
 # Agent instructions
 
-Both projects are Sol-native: integrate via documented Sol app/SDK APIs and reuse Anchor plus Sol's public onion publisher. Read the current Sol AGENTS.md, app manifest examples, Sol admin/public onion docs, and this repo before touching code. Keep identity/paired devices/private app management separate from public media delivery; no forced Sol contact, install, central login, or public posting merely to listen/watch. Use a distinct opt-in, read-only loopback media listener; never expose Sol or private app ports, admin routes, unpublished files, or upload APIs. Ship a Go service and embedded vanilla HTML/CSS/JS using APV's UI kit where it fits; no Node/npm/Electron/CDN, small pinned and vendored FOSS dependencies only when needed; document required external tools. Use the existing default branch only; keep README.md, AGENTS.md and TASKS.md current, skip unrelated changes, and do not publish releases or deploy publicly. Use original/redistributable fixtures. Test through real user entry points; report unrun hardware/network tests plainly.
+Both projects are Sol-native: integrate via documented Sol app/SDK APIs and reuse Anchor plus Sol's public onion publisher. Read the current Sol AGENTS.md, app manifest examples, Sol admin/public onion docs, and this repo before touching code. Keep identity/paired devices/private app management separate from public media delivery; no forced Sol contact, install, central login, or public posting merely to listen/watch. Use a distinct opt-in, read-only loopback media listener; never expose Sol or private app ports, admin routes, unpublished files, or upload APIs. Ship a Go service and embedded vanilla HTML/CSS/JS using APV's UI kit where it fits; no Node/npm/Electron/CDN, small pinned and vendored FOSS dependencies only when needed; document required external tools. Use the existing default branch only; keep README.md, AGENTS.md, TASKS.md and HANDOFF.md current, skip unrelated changes, and do not publish releases or deploy publicly. Use original/redistributable fixtures. Test through real user entry points; report unrun hardware/network tests plainly.
 
 Start with remote-viewable video and one mirror. Keep verified metadata apart from delivery. Treat uploaded media, external manifests, and public requests as untrusted. Use explicit FFmpeg installation/version checks and bounded worker execution; no fake transcoding, demos, or parity claims. Build in creator, viewer, and operator paths without exposing management to public viewers. Read README.md and TASKS.md and preserve explicit acceptance gates.
 
@@ -13,14 +13,18 @@ Treat live ingest, playback, and chat as distinct trust surfaces. Opt-in OBS-com
 - `serve.go`: the studio handler (Sol app UI, actions, upload, previews). Never mount it on the public listener.
 - `public.go`: the public read-only listener: viewer pages, published media, signed catalogs and open chat rooms. Nothing private, unfinished or writable except chat posts.
 - `publish.go`, `videos.go`: upload intake, the job queue, transcodes, captions, thumbnails, scheduled publishing and deletion.
-- `federation.go`: follows, catalog fetch and verification, mirrors and indexes.
+- `meta.go`, `edit.go`, `resumable.go`, `importurl.go`: details and chapters, trim and replace, resumable uploads, imports from the web. `netguard.go` keeps every outgoing fetch off private addresses.
+- `federation.go`: follows, catalog fetch and verification, mirrors and indexes. `discover.go`: whole nodes, mirror offers and availability. `move.go`: channel export, import and closing.
+- `comments.go`, `moderation.go`, `playlists.go`, `library.go`: comments, reports, blocks and the log; channel playlists and art; what the pages list, search and feed.
+- `access.go`: which device may edit, and the library the owner's devices share. `backup.go`, `housekeeping.go`: backup, restore and clean-up. `pages.go`, `assets.go`: page shells, feeds, embeds and versioned files.
 - `live.go`: mediamtx supervision, publisher auth, stream state and health, replays. `chat.go`: chat rooms.
 - `internal/canon`, `internal/catalog`: canonical JSON and signed catalogs, with the tamper and replay tests.
 - `internal/media`: FFmpeg probing and transcoding inside the sandbox.
 - `internal/standalone`: nodes without Sol, and the two-node demo used by `raytube demo` and the browser test.
-- `cmd/raytube`: the binary (`serve`, `demo`, `do`, `check`; under Sol it serves the app). `cmd/browsertest`: the Chromium end-to-end test.
-- `cmd/raytube/service.go` manages the Sol-supervised host and paired launcher. `paired.go` accepts only an explicitly allowed owner device. Keep browser routes outside Sol’s reserved `/_sol/` namespace. Run `RAYTUBE_TEST_SOL=1 go test -count=1 ./cmd/browsertest -run TestPairedStudio` when changing this flow.
-- `web/`: the public viewer pages. `ui/`: the studio, built on the Sol kit served at `/kit/`.
+- `cmd/raytube`: the binary (`serve`, `demo`, `do`, `check`; under Sol it serves the app). `cmd/browsertest`: the Chromium end-to-end test, and `shots`, which fills two test nodes and photographs the pages.
+- `cmd/raytube/service.go` manages the Sol-supervised host and paired launcher. `paired.go` accepts only an explicitly allowed owner device: `raytube-studio` on the other device dials `raytube-studio` on the host, which reaches RayTube over a private socket. Keep browser routes outside Sol’s reserved `/_sol/` namespace. Run `RAYTUBE_TEST_SOL=1 go test -count=1 ./cmd/browsertest -run TestPairedStudio` when changing this flow.
+- `web/`: the viewer pages (ES modules; `app.js` routes, `player.js` plays, `library.js` keeps the viewer's own lists). `ui/`: the Studio (`studio.js` routes). Both use [ui-kit](https://github.com/apv022/ui-kit), pinned in go.mod and served under `/a/{version}/ui/`.
+- `docs/PARITY.md`: PeerTube and YouTube compared, with sources and ranked gaps. `HANDOFF.md`: where the work stands.
 
 ## Working rules
 
