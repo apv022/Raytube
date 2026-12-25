@@ -6,10 +6,10 @@ TASKS.md the open work, docs/PARITY.md what PeerTube and YouTube do and how RayT
 ## State on 2026-12-25
 
 One large pass finished the creator, viewer and node workflows and rebuilt every page on
-[ui-kit](https://github.com/apv022/ui-kit) (pinned in go.mod). It is on `master` as source only. Nothing was released
-and the website in `site/` was not touched, so its screenshots show the old pages.
+[ui-kit](https://github.com/apv022/ui-kit) (pinned in go.mod). It ships as v0.2.0, through
+the two manual workflows. The website in `site/` was not touched, so its screenshots show the old pages.
 
-- **Data from v0.1.0 opens as is.** New fields in `state.json` are optional. An older binary refuses catalogs that carry
+- **Data from v0.1 opens as is.** New fields in `state.json` are optional. An older binary refuses catalogs that carry
   new fields, so update nodes that follow you.
 - **The Studio on a second paired device needs a reinstall on both machines** (README, Managed Studio). Sol now lets an app
   dial only itself on your other devices, so the host runs a small `raytube-studio` gate too. Run

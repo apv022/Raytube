@@ -8,8 +8,8 @@ binary, embedded vanilla HTML/CSS/JS, FFmpeg for media and mediamtx for live ing
 
 Status: early but working. Publishing, playing, mirroring, livestreams with chat, comments, playlists and moderation work
 end to end and are tested in a real browser (see [Tested](#tested)). [docs/PARITY.md](docs/PARITY.md) compares it with
-PeerTube and YouTube, row by row, and ranks what is missing. [Linux v0.1.0](https://github.com/apv022/Raytube/releases/tag/v0.1.0)
-is the latest release and is older than this page. [HANDOFF.md](HANDOFF.md) says where the work stands.
+PeerTube and YouTube, row by row, and ranks what is missing. Linux packages
+are on the [releases page](https://github.com/apv022/Raytube/releases); 0.2.0 is the first with all of this. [HANDOFF.md](HANDOFF.md) says where the work stands.
 
 Open RayTube from the Sol launcher to land on Watch. Follow Sol Mobile’s pin flow to open it directly from the Android home screen without a separate APK. Studio is a separate page on the private app; guest watch links still open on the opt-in public listener without Sol or an account.
 
