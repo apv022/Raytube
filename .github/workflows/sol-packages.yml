@@ -27,3 +27,4 @@ jobs:
         run: |
           export SOL="$RUNNER_TEMP/sol" SOLPUBLISH="$RUNNER_TEMP/solpublish"
           bash scripts/test-sol-host-release.sh
+          bash scripts/test-sol-draft.sh

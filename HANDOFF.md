@@ -12,7 +12,11 @@ Sol transport exercised bootstrap, update from 0.2.0 to a synthetic 0.2.1,
 rollback and revocation while retaining a test channel. The existing paired
 Chromium test passed on two disposable profiles, including denial before
 approval and after revocation. No production key, published SDK packages or
-native arm64 runtime were tested. No change to the human release workflow.
+native arm64 runtime were tested. The human-started release workflow can
+verify an offline Sol signature after publisher enrollment. The disposable
+draft rehearsal checks two releases, source and package digests and refusal
+to drop the enrolled channel. Workflow attestations and draft APIs are
+simulated in that test.
 
 ## State on 2026-12-25
 

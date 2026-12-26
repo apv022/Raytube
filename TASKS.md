@@ -17,9 +17,12 @@ here.
   a plain `raytube` install. Reject wrong keys, repackaging, record overwrite
   and repeated versions. Verify the local library and managed Studio exclusion
   (`scripts/test-sol-host-release.sh`).
+- [x] Gate inclusion of staged SDK assets in the existing Linux release draft
+  on signature, signed history, exact source rebuild, attestation and draft
+  digest checks (`scripts/test-sol-draft.sh`, simulated GitHub responses).
 - [ ] Release owner to authenticate a durable publisher fingerprint and prior
-  record or first-release status, then integrate the three verified assets
-  into the same attested release draft. Check downloaded packages, first
+  record or first-release status, then enroll and verify the first real
+  attested release draft. Check downloaded packages, first
   installation, upgrade and library continuity on both Linux architectures.
   Keep managed Studio and launcher upgrades separate. See [handoff](docs/SOL-HOST.md).
 

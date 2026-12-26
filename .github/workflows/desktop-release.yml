@@ -4,6 +4,11 @@
 name: Release RayTube
 on:
   workflow_dispatch:
+    inputs:
+      sol_record:
+        description: "Enrolled Sol channel only: base64 of the offline-signed sol-channel.bin"
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -44,13 +49,26 @@ jobs:
         run: |
           scripts/package-desktop.sh "$VERSION" amd64 dist
           scripts/package-desktop.sh "$VERSION" arm64 dist
+      - name: Rebuild and verify the owner-signed Sol packages if enrolled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOL_RECORD: ${{ inputs.sol_record }}
+        run: |
+          set -euo pipefail
+          if test -f .github/sol-channel.json; then
+            sdk=$(go list -mod=readonly -m -f '{{.Dir}}' github.com/apv022/sol)
+            test -n "$sdk"
+            export SOLPUBLISH="$RUNNER_TEMP/solpublish"
+            (cd "$sdk" && go build -mod=readonly -buildvcs=false -o "$SOLPUBLISH" ./cmd/solpublish)
+          fi
+          scripts/sol-draft.sh dist
       - uses: actions/attest-build-provenance@v2
         with:
-          subject-path: 'dist/*.tar.gz'
+          subject-path: 'dist/*'
       - uses: actions/upload-artifact@v4
         with:
           name: raytube-linux-packages
-          path: dist/*.tar.gz
+          path: dist/*
           if-no-files-found: error
   publish:
     needs: package

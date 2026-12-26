@@ -1,9 +1,8 @@
-# Preparing a RayTube host for Sol 0.3.39
+# Sol 0.3.39 Linux host release
 
-This is an offline publisher handoff. No official Sol channel has been established
-here. The human-started Linux workflow publishes the existing attested CLI
-archives. It does not publish these additional files. Leave the current release,
-installer and personal CLI updater in place.
+Only a person starts **Release RayTube** on master. No official RayTube Sol
+publisher is enrolled here yet. Until enrollment, leave the dispatch input
+blank and the existing attested CLI release path stays available.
 
 ## Scope
 
@@ -16,56 +15,67 @@ Sol 0.3.39 skips both the launcher and any RayTube install containing
 `studio-config.json`, which carries the original library location and device
 selection. Never remove that file to make an update appear.
 
-## Publisher checklist
+## Owner checklist
 
-Use Linux, Go as pinned in go.mod, jq, GNU tar, and the reviewed `solpublish`
-tool from Sol 0.3.39. Work on a clean release checkout. The version in
-`app.json` must match the intended new tag. Run `make test`,
-`scripts/test-install.sh`, `scripts/test-publish.sh` and
-`scripts/test-sol-host-release.sh` with Sol 0.3.39 on PATH. The last test
-generates its own temporary keys, installs under a temporary profile and checks
-the managed-install exclusion. Set `SOL` and `SOLPUBLISH` to absolute tool paths
-if needed.
+1. Independently authenticate RayTube's app-specific Sol publisher fingerprint.
+   Keep its signing key offline, mode 0600. Never use a video channel key,
+   disposable test key or a key supplied by a download. Commit the next
+   version in `app.json`, matching release notes and a reviewed
+   `.github/sol-channel.json` to master. Example for first enrollment only:
 
-1. The publisher must confirm the app-specific Sol signing fingerprint through
-   an independently authenticated path and retain its corresponding key
-   offline. Never derive trust from a GitHub download, a video channel key or
-   a test run. Without a confirmed fingerprint stop here.
-2. Build in a new directory outside the checkout. The script creates canonical
-   uncompressed Linux packages using only the host binary, icon and manifest.
-   The manifest declares `github-channel`, `sol-app`, `apv022/Raytube` and the
-   specified public fingerprint. Review the exact source, both binary digests
-   and reproducibility on a trusted builder before signing.
-3. On the signing machine use a matching trusted checkout and tools. Set
-   `HISTORY` to the most recent authenticated `sol-channel.bin`. Use `--first`
-   only for the confirmed initial channel release. A lost prior record is a
-   reason to recover it before proceeding. The key file must be private (0600)
-   and outside the staging directory. The script makes no migration or
-   automatic rollback claims.
+   ```json
+   {"publisher":"<confirmed channel fingerprint>","previous":"first"}
+   ```
 
-```sh
-scripts/sol-host-release.sh stage "$PUBLISHER" "$OUT"
-scripts/sol-host-release.sh sign "$PUBLISHER" "$OUT" "$HISTORY" "$KEY_FILE"
-scripts/sol-host-release.sh verify "$PUBLISHER" "$OUT" "$HISTORY"
-```
+   For later releases replace `first` with the lowercase SHA-256 of your
+   archived, verified previous `sol-channel.bin`. Keep the publisher unchanged.
+   CI compares this digest to the last stable release and verifies its
+   signature, repository, sequence and version against the new record.
+   Recover a missing prior record before proceeding. Never restart the chain.
 
-4. Hold publication until the release owner has approved the fingerprint,
-   source commit, release provenance and signed channel rollout. The release
-   workflow must first support verifying and including these three additional
-   files in the same reviewed draft before it becomes Latest. Keep the
-   original Sigstore assets and checks. Each subsequent Latest release needs
-   a new signed record and matching packages.
+2. On a clean checkout of that exact green master commit, use Linux, Go as
+   pinned in go.mod, jq, GNU tar and the reviewed Sol 0.3.39 `solpublish`
+   binary. Set `OUT` to a new directory outside the checkout. For a subsequent
+   release set `PREVIOUS_RECORD` to the archived file. Review the executable
+   digests and take the packages to the offline signer with a trusted copy
+   of this checkout. Set `KEY_FILE` only there.
 
-   - `sol-channel.bin`
-   - `raytube-sol-linux-amd64.tar`
-   - `raytube-sol-linux-arm64.tar`
+   ```sh
+   pin=$(jq -er .publisher .github/sol-channel.json)
+   history=$(jq -er .previous .github/sol-channel.json)
+   if [ "$history" = first ]; then history=--first; else
+     test "$(sha256sum "$PREVIOUS_RECORD" | cut -d' ' -f1)" = "$history" || exit 1
+     history=$PREVIOUS_RECORD
+   fi
+   scripts/sol-host-release.sh stage "$pin" "$OUT"
+   scripts/sol-host-release.sh sign "$pin" "$OUT" "$history" "$KEY_FILE"
+   scripts/sol-host-release.sh verify "$pin" "$OUT" "$history"
+   base64 -w0 "$OUT/sol-channel.bin"
+   ```
 
-5. Verify the downloaded files from that exact release again. Only then give
-   owners the matching `sol app bootstrap raytube apv022/Raytube …` line from
-   `verify`, including its per-platform digest. Owners must independently
-   verify the publisher before installation. After installation, check
-   `sol do raytube.status --json` and confirm the expected data path and
-   public-listener setting.
+3. Paste only that public base64 record into the **sol_record** input.
+   Do not upload a private key. CI rebuilds both canonical host packages
+   including `source-commit.txt` and verifies the owner-signed record against
+   those bytes. It attests both `raytube-sol-linux-{amd64,arm64}.tar` files,
+   `sol-channel.bin` and the existing CLI archives together. Before making
+   the draft Latest, the publish job verifies the exact source and workflow
+   attestations and every draft asset digest. A failed check may leave a
+   private draft. Inspect it before retrying. The release script refuses
+   an existing tag or draft.
+
+4. Download and verify the three SDK assets again using the same `verify`
+   command and checkout. Then distribute its matching
+   `sol app bootstrap raytube apv022/Raytube …` line with the per-platform
+   digest. Owners should confirm the publisher independently before installation,
+   then check `sol do raytube.status --json` for the data path and public setting.
+
+## Rehearsal and upgrades
+
+Run `make test`, `scripts/test-install.sh`, `scripts/test-publish.sh`,
+`scripts/test-sol-host-release.sh` and `scripts/test-sol-draft.sh` with Sol
+0.3.39 on PATH. Set `SOL` and `SOLPUBLISH` to absolute tool paths if needed.
+The SDK tests use disposable keys and mock GitHub calls. They never dispatch
+a workflow or use production signing authority.
 
 Before upgrades, back up the library and rehearse restore. Check
 `sol update --apps --check`, then run `sol update --apps` to update eligible

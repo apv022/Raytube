@@ -22,18 +22,25 @@ if grep -Fxq "refs/tags/$tag" <<< "$refs"; then fail "the tag $tag exists"; fi
 latest=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags" | sort -V | tail -1 || true)
 [[ -z $latest || $(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -1) == "$tag" ]] || fail "$tag is older than $latest"
 
+sdk=()
+if [[ -f .github/sol-channel.json ]]; then
+  [[ $(git rev-parse HEAD) == "$sha" && $(jq -er .version app.json) == "$version" ]] || fail 'wrong SDK checkout'
+  sdk=(raytube-sol-linux-amd64.tar raytube-sol-linux-arm64.tar sol-channel.bin)
+fi
 cd "$dir"
 files=(raytube-linux-amd64.tar.gz raytube-linux-arm64.tar.gz)
-[[ $(ls -A) == "$(printf '%s\n' "${files[@]}")" ]] || fail 'unexpected files from the build'
+files+=("${sdk[@]}")
+[[ $(ls -A | LC_ALL=C sort) == "$(printf '%s\n' "${files[@]}" | LC_ALL=C sort)" ]] || fail 'unexpected files from the build'
 sha256sum "${files[@]}" > SHA256SUMS
 amd64=$(sha256sum "${files[0]}" | cut -d' ' -f1)
-# One attestation covers both archives. install.sh and raytube update read it from the release.
+# One attestation covers all candidate assets. install.sh and raytube update read it from the release.
 gh api "repos/$repo/attestations/sha256:$amd64" --jq '.attestations[].bundle' > raytube-linux.sigstore.json
 [[ -s raytube-linux.sigstore.json ]] || fail 'no attestation'
 for f in "${files[@]}"; do
   gh attestation verify "$f" --repo "$repo" --source-digest "$sha" --deny-self-hosted-runners \
     --bundle raytube-linux.sigstore.json --cert-identity "https://github.com/$repo/$workflow@refs/heads/master" \
     || fail "$f is not the attested build"
+  [[ $f == *.tar.gz ]] || continue
   [[ $(tar -tzf "$f" | sort) == "$(printf 'app.json\nicon.svg\nraytube')" ]] || fail "unexpected files in $f"
   tar -xOf "$f" app.json | jq -e --arg v "$version" '.id == "raytube" and .version == $v and .exec == "raytube"' > /dev/null \
     || fail "$f has the wrong app.json"
@@ -46,4 +53,18 @@ tar -xzf "${files[0]}" -C "$run" raytube
 assets=("${files[@]}" SHA256SUMS raytube-linux.sigstore.json)
 gh release create "$tag" "${assets[@]}" --repo "$repo" --target "$sha" --title "RayTube $tag" --notes-file "$notes" --draft
 [[ $(gh release view "$tag" --repo "$repo" --json assets --jq '.assets | length') == "${#assets[@]}" ]] || fail 'the draft is missing files'
+if (( ${#sdk[@]} )); then
+  # Check the actual uploaded bytes, not just the count. The REST API
+  # supplies digest even when the runner's gh release view omits it.
+  gh api --paginate "repos/$repo/releases?per_page=100" | jq -s . > "$run/drafts"
+  jq -e --arg tag "$tag" --arg sha "$sha" --argjson n "${#assets[@]}" '
+    [.[][] | select(.tag_name==$tag)] | select(length==1) | .[0] |
+    select(.draft==true and .target_commitish==$sha and (.assets|length)==$n) |
+    .assets' "$run/drafts" > "$run/assets" || fail 'unexpected draft identity'
+  for f in "${assets[@]}"; do
+    digest=sha256:$(sha256sum "$f" | cut -d' ' -f1)
+    jq -e --arg name "$f" --arg hash "$digest" 'any(.[]; .name==$name and .state=="uploaded" and .digest==$hash)' "$run/assets" >/dev/null \
+      || fail "missing or changed draft asset $f"
+  done
+fi
 gh release edit "$tag" --repo "$repo" --draft=false --latest
