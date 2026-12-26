@@ -34,4 +34,4 @@ Treat live ingest, playback, and chat as distinct trust surfaces. Opt-in OBS-com
 - Keep moderation basic; APV doesn't want time spent on it.
 - Commit as APV with no co-author lines. Keep TASKS.md honest: tick only what a test shows.
 - Detached Sol host packaging: see `docs/SOL-HOST.md`. Run `scripts/test-sol-host-release.sh` and `scripts/test-sol-draft.sh` with disposable signing keys only. Keep the managed Studio installer separate.
-- Releases: prepare `app.json`, `docs/releases/` and a green master, then hand over. Only the repository owner starts or reruns the Release RayTube workflow. Keep private signing material confined to the offline signer or the protected signing step.
+- Releases: prepare `app.json`, `docs/releases/` and a green master, then hand over. Only a person starts the Release RayTube workflow.
