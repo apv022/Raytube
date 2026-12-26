@@ -1,7 +1,7 @@
 # Sol 0.3.39 Linux host release
 
-Only a person starts **Release RayTube** on master. No official RayTube Sol
-publisher is enrolled here yet. Until enrollment, leave the dispatch input
+Only the repository owner starts or reruns **Release RayTube** on master. No official RayTube Sol
+publisher is enrolled here yet. Until enrollment, leave **sol_sign** off and **sol_record**
 blank and the existing attested CLI release path stays available.
 
 ## Scope
@@ -18,7 +18,7 @@ selection. Never remove that file to make an update appear.
 ## Owner checklist
 
 1. Independently authenticate RayTube's app-specific Sol publisher fingerprint.
-   Keep its signing key offline, mode 0600. Never use a video channel key,
+   Keep an encrypted offline backup of its signing key, mode 0600. Never use a video channel key,
    disposable test key or a key supplied by a download. Commit the next
    version in `app.json`, matching release notes and a reviewed
    `.github/sol-channel.json` to master. Example for first enrollment only:
@@ -33,7 +33,25 @@ selection. Never remove that file to make an update appear.
    signature, repository, sequence and version against the new record.
    Recover a missing prior record before proceeding. Never restart the chain.
 
-2. On a clean checkout of that exact green master commit, use Linux, Go as
+2. Choose **one** signing path.
+
+   **Protected GitHub signing.** Configure repository variable
+   `RAYTUBE_PUBLISHER` to match the reviewed fingerprint. Create the
+   `sol-publisher` environment with required review and a deployment rule
+   limited to protected master. Store the existing Sol channel key file
+   as single-line base64 in the environment secret `SOL_CHANNEL_KEY_B64`.
+   Never put that secret in workflow inputs, repository variables or logs.
+   Only enable this mode if the environment can enforce those restrictions.
+   GitHub's hosted signer can read the private key during signing.
+
+   Start the manual workflow with **sol_sign** checked and **sol_record**
+   blank. Review the exact master commit, publisher and previous digest
+   before approving the protected job. Its runner builds only the pinned
+   Sol verifier, rechecks the source ledger and signs both Linux packages.
+   For post-release verification use the same public fingerprint and prior
+   record as below. Skip the offline signing commands.
+
+   **Offline signing.** Leave **sol_sign** unchecked. On a clean checkout of that exact green master commit, use Linux, Go as
    pinned in go.mod, jq, GNU tar and the reviewed Sol 0.3.39 `solpublish`
    binary. Set `OUT` to a new directory outside the checkout. For a subsequent
    release set `PREVIOUS_RECORD` to the archived file. Review the executable
@@ -53,8 +71,8 @@ selection. Never remove that file to make an update appear.
    base64 -w0 "$OUT/sol-channel.bin"
    ```
 
-3. Paste only that public base64 record into the **sol_record** input.
-   Do not upload a private key. CI rebuilds both canonical host packages
+3. For offline signing, paste only the public base64 record into **sol_record**.
+   For both paths CI rebuilds the canonical host packages
    including `source-commit.txt` and verifies the owner-signed record against
    those bytes. It attests both `raytube-sol-linux-{amd64,arm64}.tar` files,
    `sol-channel.bin` and the existing CLI archives together. Before making

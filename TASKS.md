@@ -20,6 +20,9 @@ here.
 - [x] Gate inclusion of staged SDK assets in the existing Linux release draft
   on signature, signed history, exact source rebuild, attestation and draft
   digest checks (`scripts/test-sol-draft.sh`, simulated GitHub responses).
+- [x] Exercise protected and offline signing with disposable keys for two
+  consecutive releases. Reject mismatched publisher, source, key or history
+  (`scripts/test-sol-draft.sh`, mock GitHub responses).
 - [ ] Release owner to authenticate a durable publisher fingerprint and prior
   record or first-release status, then enroll and verify the first real
   attested release draft. Check downloaded packages, first

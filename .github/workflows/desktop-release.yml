@@ -5,6 +5,11 @@ name: Release RayTube
 on:
   workflow_dispatch:
     inputs:
+      sol_sign:
+        description: "Sign in the protected sol-publisher environment instead of submitting a record"
+        required: false
+        type: boolean
+        default: false
       sol_record:
         description: "Enrolled Sol channel only: base64 of the offline-signed sol-channel.bin"
         required: false
@@ -15,8 +20,142 @@ concurrency:
   group: desktop-release
   cancel-in-progress: false
 jobs:
+  # The signer consumes public data only. All app builds and tests run on
+  # separate workers without access to the protected environment.
+  candidate:
+    if: >-
+      inputs.sol_sign && github.repository == 'apv022/Raytube' && github.ref == 'refs/heads/master' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      publisher: ${{ steps.review.outputs.publisher }}
+      previous: ${{ steps.review.outputs.previous }}
+      version: ${{ steps.review.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: make test
+      - name: Check reviewed publisher, source and previous signed release
+        id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOL_RECORD: ${{ inputs.sol_record }}
+          RAYTUBE_PUBLISHER: ${{ vars.RAYTUBE_PUBLISHER }}
+        run: |
+          set -euo pipefail
+          [[ $(gh api repos/apv022/Raytube/commits/master --jq .sha) == "$GITHUB_SHA" ]]
+          sdk=$(go list -mod=readonly -m -f '{{.Dir}}' github.com/apv022/sol)
+          test -n "$sdk"
+          export SOLPUBLISH="$RUNNER_TEMP/solpublish"
+          (cd "$sdk" && go build -mod=readonly -buildvcs=false -o "$SOLPUBLISH" ./cmd/solpublish)
+          scripts/sol-draft.sh unsigned --prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raytube-unsigned-${{ github.run_attempt }}
+          path: unsigned/*
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: candidate
+    if: >-
+      inputs.sol_sign && github.repository == 'apv022/Raytube' && github.ref == 'refs/heads/master' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    environment: sol-publisher
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # No RayTube checkout, app code, install hooks or shared caches.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: apv022/sol
+          ref: b43c3b95e4664198ef3bd154842953b7fa28aba3
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: go build -mod=readonly -buildvcs=false -o "$RUNNER_TEMP/solpublish" ./cmd/solpublish
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: raytube-unsigned-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unsigned
+      - name: Recheck the approved source and ledger independently
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PIN: ${{ needs.candidate.outputs.publisher }}
+          PREVIOUS: ${{ needs.candidate.outputs.previous }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          set -euo pipefail
+          repo=repos/apv022/Raytube
+          [[ $(gh api "$repo/commits/master" --jq .sha) == "$GITHUB_SHA" ]]
+          gh api "$repo/contents/.github/sol-channel.json?ref=$GITHUB_SHA" --jq .content |
+            base64 -d | jq -e --arg pin "$PIN" --arg prev "$PREVIOUS" '.publisher==$pin and .previous==$prev'
+          gh api "$repo/contents/app.json?ref=$GITHUB_SHA" --jq .content |
+            base64 -d | jq -e --arg v "$VERSION" '.id=="raytube" and .version==$v'
+          gh api --paginate "$repo/releases?per_page=100" |
+            jq -es --arg tag "v$VERSION" 'all(.[][]; .tag_name!=$tag)'
+          refs=$(gh api "$repo/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          if grep -Fxq "refs/tags/v$VERSION" <<<"$refs"; then exit 1; fi
+      - name: Sign the approved release only
+        env:
+          PIN: ${{ needs.candidate.outputs.publisher }}
+          PREVIOUS: ${{ needs.candidate.outputs.previous }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+          RAYTUBE_PUBLISHER: ${{ vars.RAYTUBE_PUBLISHER }}
+          SOL_CHANNEL_KEY_B64: ${{ secrets.SOL_CHANNEL_KEY_B64 }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          encoded=${SOL_CHANNEL_KEY_B64:?missing protected channel key}
+          unset SOL_CHANNEL_KEY_B64
+          [[ $PIN =~ ^[a-z2-7]{52}$ && $PIN == "$RAYTUBE_PUBLISHER" ]]
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $GITHUB_SHA =~ ^[a-f0-9]{40}$ ]]
+          cd "$RUNNER_TEMP/unsigned"
+          args=(--app raytube --repository apv022/Raytube --version "$VERSION" --publisher "$PIN")
+          if [[ $PREVIOUS == first ]]; then
+            [[ ! -e previous.bin ]]
+            args+=(--first)
+          else
+            [[ $PREVIOUS =~ ^[a-f0-9]{64}$ && $(sha256sum previous.bin | cut -d' ' -f1) == "$PREVIOUS" ]]
+            args+=(--previous previous.bin)
+          fi
+          for arch in amd64 arm64; do
+            f=raytube-sol-linux-$arch.tar
+            [[ -f $f && ! -L $f ]]
+            tar -xOf "$f" source-commit.txt | cmp - <(printf '%s\n' "$GITHUB_SHA")
+            args+=(--artifact "linux-$arch=$f")
+          done
+          key=$(mktemp "$RUNNER_TEMP/channel.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$encoded" | base64 -d >"$key"
+          unset encoded
+          "$RUNNER_TEMP/solpublish" sign "${args[@]}" --key "$key" --out ../sol-channel.bin
+          rm -f -- "$key"
+          "$RUNNER_TEMP/solpublish" verify "${args[@]}" --record ../sol-channel.bin >/dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: raytube-signed-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sol-channel.bin
+          if-no-files-found: error
+          retention-days: 1
   package:
-    if: github.repository == 'apv022/Raytube' && github.ref == 'refs/heads/master'
+    needs: [candidate, sign]
+    if: >-
+      always() && !cancelled() && github.repository == 'apv022/Raytube' && github.ref == 'refs/heads/master' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      ((inputs.sol_sign && needs.candidate.result == 'success' && needs.sign.result == 'success') ||
+       (!inputs.sol_sign && needs.candidate.result == 'skipped' && needs.sign.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -49,12 +188,22 @@ jobs:
         run: |
           scripts/package-desktop.sh "$VERSION" amd64 dist
           scripts/package-desktop.sh "$VERSION" arm64 dist
+      - uses: actions/download-artifact@v4
+        if: inputs.sol_sign
+        with:
+          name: raytube-signed-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed
       - name: Rebuild and verify the owner-signed Sol packages if enrolled
         env:
           GH_TOKEN: ${{ github.token }}
           SOL_RECORD: ${{ inputs.sol_record }}
         run: |
           set -euo pipefail
+          if [[ ${{ inputs.sol_sign }} == true ]]; then
+            test -z "$SOL_RECORD"
+            SOL_RECORD=$(base64 -w0 "$RUNNER_TEMP/signed/sol-channel.bin")
+            test -n "$SOL_RECORD"
+          fi
           if test -f .github/sol-channel.json; then
             sdk=$(go list -mod=readonly -m -f '{{.Dir}}' github.com/apv022/sol)
             test -n "$sdk"
@@ -72,6 +221,10 @@ jobs:
           if-no-files-found: error
   publish:
     needs: package
+    if: >-
+      always() && !cancelled() && needs.package.result == 'success' &&
+      github.repository == 'apv022/Raytube' && github.ref == 'refs/heads/master' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -89,4 +242,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.package.outputs.version }}
-        run: scripts/publish-linux.sh dist "$VERSION" "$GITHUB_SHA"
+        run: |
+          set -euo pipefail
+          [[ $(gh api repos/apv022/Raytube/commits/master --jq .sha) == "$GITHUB_SHA" ]]
+          scripts/publish-linux.sh dist "$VERSION" "$GITHUB_SHA"

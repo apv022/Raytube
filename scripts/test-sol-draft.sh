@@ -13,6 +13,9 @@ cat >"$root/bin/gh" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 case "$1 $2" in
+  'api repos/apv022/Raytube/commits/master') echo "${MASTER:-$GITHUB_SHA}";;
+  'api repos/apv022/Raytube/contents/.github/sol-channel.json?ref='*) base64 .github/sol-channel.json;;
+  'api repos/apv022/Raytube/contents/app.json?ref='*) base64 app.json;;
   'api --paginate')
     if [[ -f SHA256SUMS ]]; then
       for f in raytube-linux-*.tar.gz raytube-sol-linux-*.tar sol-channel.bin SHA256SUMS raytube-linux.sigstore.json; do
@@ -64,6 +67,54 @@ sign() {
   export SOL_RECORD
 }
 draft() { scripts/sol-draft.sh "$root/dist" >/dev/null; }
+# Exercise the exact secret-bearing shell step without a GitHub session.
+# Only synthetic data enters this subprocess. No key ever enters an argument.
+awk '/^      - name: Sign the approved release only/ {found=1}
+  found && /^        run: \|/ {emit=1;next}
+  emit && /^      - / {exit}
+  emit {sub(/^          /,"");print}' .github/workflows/desktop-release.yml >"$root/sign"
+test -s "$root/sign"
+awk '/^      - name: Recheck the approved source/ {found=1}
+  found && /^        run: \|/ {emit=1;next}
+  emit && /^      - / {exit}
+  emit {sub(/^          /,"");print}' .github/workflows/desktop-release.yml >"$root/review"
+test -s "$root/review"
+other=$("${SOL:-sol}" channel new other --out "$root/other" | awk '/^Channel / {print $3}')
+protected() (
+  unset SOL_RECORD
+  export RUNNER_TEMP="$root/signer-$VERSION" RAYTUBE_PUBLISHER="$pin" PIN="$pin"
+  mkdir "$RUNNER_TEMP"
+  export GITHUB_OUTPUT="$RUNNER_TEMP/outputs"
+  cp "$(command -v "${SOLPUBLISH:-solpublish}")" "$RUNNER_TEMP/solpublish"
+  refuse env RAYTUBE_PUBLISHER="$other" scripts/sol-draft.sh "$RUNNER_TEMP/unsigned" --prepare
+  refuse env SOL_RECORD=bogus scripts/sol-draft.sh "$RUNNER_TEMP/unsigned" --prepare
+  scripts/sol-draft.sh "$RUNNER_TEMP/unsigned" --prepare
+  PREVIOUS=$(jq -er .previous .github/sol-channel.json)
+  export PREVIOUS
+  printf 'publisher=%s\nprevious=%s\nversion=%s\n' "$pin" "$PREVIOUS" "$VERSION" | cmp - "$GITHUB_OUTPUT"
+  MASTER=stale refuse bash "$root/review"
+  PREVIOUS=changed refuse bash "$root/review"
+  VERSION=wrong refuse bash "$root/review"
+  bash "$root/review" >/dev/null
+  refuse env -u SOL_CHANNEL_KEY_B64 bash "$root/sign"
+  SOL_CHANNEL_KEY_B64=$(base64 -w0 "$root/other")
+  export SOL_CHANNEL_KEY_B64
+  refuse bash "$root/sign"
+  SOL_CHANNEL_KEY_B64=$(base64 -w0 "$root/key")
+  GITHUB_SHA=$(printf '%040d' 0) refuse bash "$root/sign"
+  RAYTUBE_PUBLISHER="$other" refuse bash "$root/sign"
+  [[ ! -e $RUNNER_TEMP/sol-channel.bin ]]
+  bash "$root/sign" >"$RUNNER_TEMP/sign.log" 2>&1
+  unset SOL_CHANNEL_KEY_B64
+  if compgen -G "$RUNNER_TEMP/channel.*" >/dev/null || grep -Fqf <(base64 -w0 "$root/key") "$RUNNER_TEMP/sign.log"; then
+    echo 'Signing step exposed key material' >&2; exit 1
+  fi
+  SOL_RECORD=$(base64 -w0 "$RUNNER_TEMP/sol-channel.bin")
+  export SOL_RECORD
+  mkdir "$RUNNER_TEMP/verified"
+  scripts/sol-draft.sh "$RUNNER_TEMP/verified" >/dev/null
+  cmp "$RUNNER_TEMP/sol-channel.bin" "$RUNNER_TEMP/verified/sol-channel.bin"
+)
 export VERSION=0.2.0
 unset SOL_RECORD
 sed -i 's/^ "version": "[^"]*",/ "version": "0.2.0",/' app.json
@@ -72,6 +123,7 @@ draft
 enroll first
 commit
 refuse draft
+protected
 sign --first
 draft
 cmp "$root/dist/sol-channel.bin" "$root/$VERSION/sol-channel.bin"
@@ -85,6 +137,8 @@ export VERSION=0.2.1
 sed -i 's/^ "version": "[^"]*",/ "version": "0.2.1",/' app.json
 commit
 refuse draft # previous version's dispatch
+echo notes >docs/releases/v0.2.1.md
+protected
 sign "$PREV"
 cp "$PREV" "$root/original"
 printf bad >"$PREV"
@@ -115,4 +169,4 @@ echo >>.github/sol-channel.json # valid unchanged JSON on a different commit
 commit
 if draft 2>"$root/mismatch"; then echo "accepted another commit" >&2; exit 1; fi
 grep -Fq 'artifact identity, digest, size or mirror mismatch' "$root/mismatch"
-echo 'PASS continuity, source SHA, SDK package reproducibility, draft provenance and digest gates'
+echo 'PASS protected and offline signing, continuity, source SHA, SDK package reproducibility, draft provenance and digest gates'
