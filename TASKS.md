@@ -11,6 +11,18 @@ A ticked item is shown working by the test named beside it. "Browser e2e" is `ma
 `manifest_test.go` and `internal/`. Don't claim PeerTube parity for a feature until it is ticked
 here.
 
+## Optional Linux host channel
+
+- [x] Build and verify separate Sol 0.3.39 Linux amd64 and arm64 packages for
+  a plain `raytube` install. Reject wrong keys, repackaging, record overwrite
+  and repeated versions. Verify the local library and managed Studio exclusion
+  (`scripts/test-sol-host-release.sh`).
+- [ ] Release owner to authenticate a durable publisher fingerprint and prior
+  record or first-release status, then integrate the three verified assets
+  into the same attested release draft. Check downloaded packages, first
+  installation, upgrade and library continuity on both Linux architectures.
+  Keep managed Studio and launcher upgrades separate. See [handoff](docs/SOL-HOST.md).
+
 ## Managed Studio
 
 - [ ] Make Sol the only Studio sign-in. Retire standalone RayTube mode

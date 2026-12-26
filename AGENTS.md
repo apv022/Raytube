@@ -33,4 +33,5 @@ Treat live ingest, playback, and chat as distinct trust surfaces. Opt-in OBS-com
 - Never announce or serve a video before its transcode finished and it is published.
 - Keep moderation basic; APV doesn't want time spent on it.
 - Commit as APV with no co-author lines. Keep TASKS.md honest: tick only what a test shows.
+- Detached Sol host packaging: see `docs/SOL-HOST.md`. Run `scripts/test-sol-host-release.sh` with disposable signing keys only. Keep the managed Studio installer separate.
 - Releases: prepare `app.json`, `docs/releases/` and a green master, then hand over. Only a person starts the Release RayTube workflow.

@@ -19,6 +19,10 @@ On versions with this command, run `raytube update --check` to check the latest 
 
 The previous executable stays beside it as `raytube.previous`. Restart running CLI sessions deliberately. This leaves Sol app data, other devices and running services alone. For the Sol-managed bundle use the original verified bundle installer or `sol do sol.apps.update --id raytube` if listed by `sol do sol.apps.updates`. Source and package installs should use their original build or package manager. Older versions need the verified distribution path for the first upgrade.
 
+[Sol host packaging](docs/SOL-HOST.md) is staged for a future signed release.
+There is no official bootstrap command to run yet. Existing managed Studio
+installations must continue to use their service installer.
+
 ## Managed Studio on a paired Linux computer
 
 Use this path for an existing standalone library. It runs under Sol’s background app

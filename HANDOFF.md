@@ -3,6 +3,17 @@
 Where RayTube stands, for whoever picks it up next. AGENTS.md has the rules and the code map,
 TASKS.md the open work, docs/PARITY.md what PeerTube and YouTube do and how RayTube compares.
 
+## Staged Sol host packages
+
+The Go dependency now uses Sol 0.3.39. [Publisher handoff](docs/SOL-HOST.md)
+covers new plain Linux hosts only. Both architectures passed disposable
+signature verification. On amd64, a loopback HTTPS release fixture and test
+Sol transport exercised bootstrap, update from 0.2.0 to a synthetic 0.2.1,
+rollback and revocation while retaining a test channel. The existing paired
+Chromium test passed on two disposable profiles, including denial before
+approval and after revocation. No production key, published SDK packages or
+native arm64 runtime were tested. No change to the human release workflow.
+
 ## State on 2026-12-25
 
 One large pass finished the creator, viewer and node workflows and rebuilt every page on
