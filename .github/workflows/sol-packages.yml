@@ -1,0 +1,29 @@
+name: Signed Sol package rehearsal
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.27.5', cache: false }
+      - name: Build the Sol 0.3.39 SDK tools
+        run: |
+          set -eu
+          git clone -q https://github.com/apv022/sol "$RUNNER_TEMP/sdk"
+          cd "$RUNNER_TEMP/sdk"
+          git checkout -q b43c3b95e4664198ef3bd154842953b7fa28aba3
+          go build -o "$RUNNER_TEMP/sol" ./cmd/sol
+          go build -o "$RUNNER_TEMP/solpublish" ./cmd/solpublish
+      - name: Exercise the package with disposable keys and synthetic data
+        run: |
+          export SOL="$RUNNER_TEMP/sol" SOLPUBLISH="$RUNNER_TEMP/solpublish"
+          bash scripts/test-sol-host-release.sh
