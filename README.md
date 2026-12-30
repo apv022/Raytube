@@ -9,7 +9,7 @@ binary, embedded vanilla HTML/CSS/JS, FFmpeg for media and mediamtx for live ing
 Status: early but working. Publishing, playing, mirroring, livestreams with chat, comments, playlists and moderation work
 end to end and are tested in a real browser (see [Tested](#tested)). [docs/PARITY.md](docs/PARITY.md) compares it with
 PeerTube and YouTube, row by row, and ranks what is missing. Linux packages
-are on the [releases page](https://github.com/apv022/Raytube/releases); 0.2.0 is the first with all of this. [HANDOFF.md](HANDOFF.md) says where the work stands.
+are on the [releases page](https://github.com/apv022/Raytube/releases). The latest published Linux package is [0.1.1](https://github.com/apv022/Raytube/releases/tag/v0.1.1). The feature overview describes the current source tree. [HANDOFF.md](HANDOFF.md) says where the work stands.
 
 Open RayTube from the Sol launcher to land on Watch. Follow Sol Mobile’s pin flow to open it directly from the Android home screen without a separate APK. Studio is a separate page on the private app; guest watch links still open on the opt-in public listener without Sol or an account.
 
@@ -115,6 +115,15 @@ commit behind the release tag. For an existing managed library, use the service 
 commands above to preserve the library path and device selection.
 
 ## Screenshots
+
+**Linux release 0.1.1.** Run `raytube demo -no-live` with FFmpeg installed. Open the origin watch link, then compare it with the channel page. Both views below use the generated test clip on loopback.
+
+<p align="center">
+<a href="docs/tour/raytube-watch.webp"><img src="docs/tour/raytube-watch.webp" alt="RayTube playing an original captioned test pattern" width="75%"></a>
+<a href="docs/tour/raytube-channel-mobile.webp"><img src="docs/tour/raytube-channel-mobile.webp" alt="The demo channel at phone width" width="21%"></a>
+</p>
+
+### Development gallery
 
 Every clip and picture here is original test footage made with FFmpeg. The pages follow your light or dark setting.
 
