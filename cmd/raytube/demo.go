@@ -34,7 +34,21 @@ func demo(ctx context.Context, args []string) error {
 		defer os.RemoveAll(root)
 	}
 	fmt.Printf("RayTube demo, data in %s\n", root)
-	d, err := standalone.SetupDemo(ctx, standalone.DemoOptions{Root: root, BasePort: *base, MediaMTX: *mtx, NoLive: *noLive,
+	var publisher string
+	if offlineBundle != "" && !*noLive {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		dir, err := privateTools(exe, "ffmpeg-rtmp")
+		if err != nil {
+			return err
+		}
+		// The offline processing binary has no network support. Only the
+		// explicit demo publishes the synthetic loopback stream.
+		publisher = filepath.Join(dir, "ffmpeg-rtmp")
+	}
+	d, err := standalone.SetupDemo(ctx, standalone.DemoOptions{Publisher: publisher, Root: root, BasePort: *base, MediaMTX: *mtx, NoLive: *noLive,
 		Seconds: *seconds, Logf: log.Printf, Progress: os.Stdout})
 	if err != nil {
 		return err

@@ -1,0 +1,11 @@
+{
+  "id": "raytube",
+  "exec": "raytube",
+  "version": "0.2.0",
+  "sha256": "783442719ef278d951c53b5d7aa2137753b68648d94800f4853d1255d5a383da",
+  "installed": 138024892,
+  "bytes": 66354467,
+  "input": "raytube-linux-amd64.tar.gz",
+  "base": "a871d10f4761872ef05f7975fac43a58396b5982",
+  "patch_sha256": "67865c8e7b3afd402819f7c1413035e855102a03e8173041a1bcd241680592b2"
+}

@@ -1,5 +1,9 @@
 # Handoff
 
+## Linux amd64 offline review
+
+An unsigned package can now keep the media tools with the host during service installation. The launcher stays lightweight. Startup clears stale uploads before admitting writers. The demo retries a publisher that exits during path reload. Recheck browser playback and signing in the separate release workflow. Keep these test packages out of production channels.
+
 Where RayTube stands, for whoever picks it up next. AGENTS.md has the rules and the code map,
 TASKS.md the open work, docs/PARITY.md what PeerTube and YouTube do and how RayTube compares.
 

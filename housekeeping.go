@@ -2,7 +2,6 @@ package raytube
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -11,7 +10,6 @@ import (
 // and indexes, and re-reading mirrored copies.
 func (a *App) housekeeping() {
 	defer a.wg.Done()
-	a.sweepUploads()
 	var hourly, sixHourly time.Time
 	first := time.NewTimer(20 * time.Second) // let the node come up first
 	defer first.Stop()
@@ -72,8 +70,12 @@ func (a *App) sweepUploads() {
 			os.RemoveAll(a.path("upload", n))
 		}
 	}
-	old, _ := filepath.Glob(a.path(".restore-*"))
-	for _, p := range old {
-		os.RemoveAll(p)
+	// Portable paths may contain brackets or other glob metacharacters. A scan
+	// must only remove abandoned restores under this exact profile.
+	children, _ := os.ReadDir(a.cfg.Data)
+	for _, child := range children {
+		if strings.HasPrefix(child.Name(), ".restore-") {
+			os.RemoveAll(a.path(child.Name()))
+		}
 	}
 }

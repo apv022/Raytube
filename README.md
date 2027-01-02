@@ -305,6 +305,10 @@ make build         # ./raytube
 
 See [AGENTS.md](AGENTS.md) for the rules this repo follows and a map of the code.
 
+## Linux amd64 offline review
+
+Install the entire raytube folder. The Linux review build sets main.offlineBundle to required and looks beside its executable for FFmpeg, FFprobe and MediaMTX. The normal transcoder has networking disabled. A separate narrow publisher runs for the explicit live demo. The media sandbox still requires Linux user and network namespaces. Explicit standalone tool overrides remain available. Use service install for a managed Studio host so its tools travel with the host. A paired launcher needs no media runtime. Keep production and test profiles separate.
+
 ## License
 
 RayTube is licensed under the [GNU Affero General Public License v3.0](LICENSE)

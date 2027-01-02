@@ -242,6 +242,16 @@ func installService(ctx context.Context, cfg serviceConfig) error {
 	if err != nil {
 		return err
 	}
+	// Studio gates only forward authenticated requests and never run media jobs.
+	if offlineBundle != "" && !cfg.studioApp() {
+		dir, err := privateTools(bin, "ffmpeg", "ffprobe", "mediamtx")
+		if err != nil {
+			return err
+		}
+		if err := copyPrivateRuntime(dir, bundle); err != nil {
+			return err
+		}
+	}
 	manifest := raytube.ManifestJSON
 	if cfg.studioApp() {
 		m, err := sol.ParseManifest(manifest)

@@ -20,13 +20,14 @@ import (
 
 // DemoOptions sets up a Demo.
 type DemoOptions struct {
-	Root     string // data directory (made if missing)
-	BasePort int    // origin public port; mirror public +1, studios +10/+11, RTMP +855; 0 = any free ports
-	MediaMTX string // mediamtx binary ("" = PATH); live is skipped if it is missing
-	NoLive   bool
-	Seconds  int // clip length
-	Logf     func(string, ...any)
-	Progress io.Writer // human progress lines (nil = discard)
+	Root      string // data directory (made if missing)
+	BasePort  int    // origin public port; mirror public +1, studios +10/+11, RTMP +855; 0 = any free ports
+	MediaMTX  string // mediamtx binary ("" = PATH); live is skipped if it is missing
+	Publisher string // optional dedicated FFmpeg for the local demo RTMP output
+	NoLive    bool
+	Seconds   int // clip length
+	Logf      func(string, ...any)
+	Progress  io.Writer // human progress lines (nil = discard)
 }
 
 // Demo is two nodes on loopback: an origin that publishes a generated clip (and a livestream
@@ -39,6 +40,7 @@ type Demo struct {
 	LiveErr        error  // why live was skipped
 	Clip           string
 	publisher      *exec.Cmd
+	publisherDone  <-chan struct{}
 	ffmpeg, rtmp   string
 	key            string
 }
@@ -48,7 +50,7 @@ func (d *Demo) WatchURL(n *Node) string { return n.Public + "/w/" + d.Channel + 
 
 // LiveURL is the public live page, "" without live.
 func (d *Demo) LiveURL() string {
-	if d.Stream == "" {
+	if d.Stream == "" || d.LiveErr != nil {
 		return ""
 	}
 	return d.Origin.Public + "/l/" + d.Channel + "/" + d.Stream
@@ -61,8 +63,9 @@ func (d *Demo) StopOrigin() { d.Origin.App.ClosePublic() }
 func (d *Demo) StopPublisher() {
 	if d.publisher != nil && d.publisher.Process != nil {
 		_ = d.publisher.Process.Kill()
-		_ = d.publisher.Wait()
+		<-d.publisherDone
 		d.publisher = nil
+		d.publisherDone = nil
 	}
 }
 
@@ -78,7 +81,12 @@ func (d *Demo) StartPublisher(ctx context.Context) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	d.publisher = cmd
+	done := make(chan struct{})
+	d.publisher, d.publisherDone = cmd, done
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
 	return nil
 }
 
@@ -123,6 +131,9 @@ func SetupDemo(ctx context.Context, o DemoOptions) (*Demo, error) {
 		return "127.0.0.1:" + strconv.Itoa(o.BasePort+off)
 	}
 	d := &Demo{Clip: filepath.Join(o.Root, "fixture.mp4"), ffmpeg: tools.FFmpeg}
+	if o.Publisher != "" {
+		d.ffmpeg = o.Publisher
+	}
 	say("Generating a %d s test clip with FFmpeg...\n", o.Seconds)
 	if err := MakeFixture(ctx, tools.FFmpeg, d.Clip, o.Seconds); err != nil {
 		return nil, err
@@ -254,7 +265,20 @@ func (d *Demo) setupLive(ctx context.Context, mtx, rtmp string) error {
 	if err := d.StartPublisher(ctx); err != nil {
 		return err
 	}
+	// The child may be running before the listener and the freshly written
+	// stream configuration are both ready. Retry only the demo publisher
+	// when it exits during startup. Never log its command or stream key.
+	retries := 3
 	return WaitFor(ctx, 45*time.Second, func() (bool, error) {
+		select {
+		case <-d.publisherDone:
+			if retries == 0 {
+				return false, errors.New("demo publisher exited before live ingest was ready")
+			}
+			retries--
+			return false, d.StartPublisher(ctx)
+		default:
+		}
 		for _, x := range d.Origin.App.Streams(d.Channel, "") {
 			if x.ID == d.Stream {
 				return x.State == raytube.LiveOn, nil

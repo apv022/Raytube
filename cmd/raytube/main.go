@@ -29,6 +29,35 @@ import (
 
 var buildVersion = "dev"
 
+func configurePackagedTools() {
+	if offlineBundle != "" {
+		exe, err := os.Executable()
+		if err != nil {
+			log.Fatal(err)
+		}
+		dir, err := privateTools(exe, "ffmpeg", "ffprobe", "mediamtx")
+		if err != nil {
+			log.Fatal(err)
+		}
+		// Honour deliberate standalone overrides. Keep packaged defaults absolute
+		// even when the media sandbox constructs a separate, minimal environment.
+		for key, name := range map[string]string{"RAYTUBE_FFMPEG": "ffmpeg", "RAYTUBE_FFPROBE": "ffprobe", "RAYTUBE_MEDIAMTX": "mediamtx"} {
+			if os.Getenv(key) == "" {
+				if err := os.Setenv(key, dir+string(os.PathSeparator)+name); err != nil {
+					log.Fatal(err)
+				}
+			}
+		}
+		path := dir
+		if inherited := os.Getenv("PATH"); inherited != "" {
+			path += string(os.PathListSeparator) + inherited
+		}
+		if err := os.Setenv("PATH", path); err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+
 func main() {
 	media.MaybeSandbox() // must run first: the media sandbox re-executes this binary
 	log.SetFlags(0)
@@ -41,6 +70,7 @@ func main() {
 		}
 		return
 	}
+	configurePackagedTools()
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)
@@ -48,7 +78,11 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "update":
-		err = cliupdate.Run(ctx, "raytube", buildVersion, os.Args[2:], os.Stdout)
+		if offlineBundle != "" && (len(os.Args) != 3 || os.Args[2] != "--check") {
+			err = fmt.Errorf("replace the complete offline package to update RayTube and its private media tools")
+		} else {
+			err = cliupdate.Run(ctx, "raytube", buildVersion, os.Args[2:], os.Stdout)
+		}
 	case "version":
 		fmt.Printf("{\"version\":%q}\n", buildVersion)
 	case "service":
@@ -116,6 +150,7 @@ func underSol(ctx context.Context) error {
 		}
 		return sol.Serve(ctx, api, studioGate(cfg.Data, pairedLauncher(api, me.Person.ID, cfg.Host)))
 	}
+	configurePackagedTools()
 	if cfg.Data != "" {
 		data = cfg.Data
 		if _, err := os.Stat(data + "/state.json"); err != nil {

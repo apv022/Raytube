@@ -233,6 +233,9 @@ func (a *App) storeKey(k ed25519.PrivateKey) (string, error) {
 // Start begins media workers, scheduled publishing, remote sync and (if configured) live.
 // It does not open the public listener; see ServePublic.
 func (a *App) Start(ctx context.Context) error {
+	// New uploads use the same scratch suffix as abandoned files. Finish the
+	// crash sweep before any worker or listener can begin writing fresh data.
+	a.sweepUploads()
 	a.ctx, a.stop = context.WithCancel(ctx)
 	a.learnDevice(a.ctx)
 	if a.tools == nil {

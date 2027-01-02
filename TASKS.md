@@ -1,5 +1,9 @@
 # RayTube tasks
 
+## Linux amd64 offline review
+
+The disposable VM exercised Studio adoption, a busy library, approval and paired access. The loopback demo also produced a live HLS playlist. Verify the graphical browser, real OBS, external peers and full publisher workflow separately. No production service was changed.
+
 ## Local CLI update
 
 - [x] Add `raytube update [--check]` for the personal installer binary using the shared Sol CLI updater. Reject peer targeting. A disposable Linux build verified the official workflow, commit and Sigstore bundle for 0.1.0 and replaced only its CLI.
